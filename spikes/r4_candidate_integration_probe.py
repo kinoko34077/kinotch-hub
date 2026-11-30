@@ -5,6 +5,7 @@ The real public catalog and real application responses remain unchanged.
 No authenticated browser, user data, production mutation or iframe rewriting.
 """
 import json
+import hashlib
 import pathlib
 import sys
 from urllib.parse import urlsplit
@@ -16,6 +17,8 @@ from r0_frame_probe import privacy_preserving_chromium
 
 CANDIDATE = pathlib.Path(sys.argv[2]).resolve()
 BLOB_FRAME_CONTROL = '--blob-frame-control' in sys.argv[3:]
+LIVE_SHELL = '--live-shell' in sys.argv[3:]
+assert not (LIVE_SHELL and BLOB_FRAME_CONTROL)
 FRAME_POLICY = "frame-src 'self' https://kinoko34077.github.io https://standby-display.kinotch.workers.dev;"
 FILES = {
     '': 'index.html', 'index.html': 'index.html', 'app.js': 'app.js',
@@ -27,6 +30,8 @@ FILES = {
 
 def candidate_context(browser):
     context = disposable(browser)
+    if LIVE_SHELL:
+        return context
 
     def shell(route):
         url = route.request.url
@@ -94,7 +99,25 @@ def external_control(browser, app):
         ctx.close()
 
 
+def public_asset_readback(browser):
+    context=disposable(browser)
+    try:
+        digests={}
+        for name in ('index.html','app.js','catalog-runtime.js','sw.js'):
+            url=HUB+name
+            response=context.request.get(url,headers={'Cache-Control':'no-cache'},timeout=20000)
+            assert response.ok and response.url==url, (name,response.status,response.url)
+            actual=response.body()
+            expected=(CANDIDATE/name).read_bytes()
+            assert actual==expected, ('published asset mismatch',name,hashlib.sha256(actual).hexdigest(),hashlib.sha256(expected).hexdigest())
+            digests[name]=hashlib.sha256(actual).hexdigest()
+        return digests
+    finally:
+        context.close()
+
+
 def observe(browser, engine):
+    assets=public_asset_readback(browser) if LIVE_SHELL else None
     generated, apps=app_candidates(browser)
     results={}
     if 'gesture' in apps:
@@ -107,8 +130,8 @@ def observe(browser, engine):
     except Exception as exc:
         results['external']={'status':'UNVERIFIED','reason':str(exc)[:500]}
     print('R4_CANDIDATE_INTEGRATION '+json.dumps({
-        'engine':engine,'browser':browser.version,'candidateHead':'e23a3cae320d0c07458547742b4c553535cd3cd6',
-        'catalogGeneratedAt':generated,'shell':'exact-head static response override',
+        'engine':engine,'browser':browser.version,'candidateHead':'1b694c7ca00c927fd94ad43d1b3cf7fbeb55764f',
+        'catalogGeneratedAt':generated,'shell':'live public response' if LIVE_SHELL else 'exact-head static response override','publishedAssets':assets,
         'serviceWorkers':'blocked','frameSrcBlobControl':BLOB_FRAME_CONTROL,'results':results},ensure_ascii=False))
     if any(r['status']!='PASS' for r in results.values()):
         raise SystemExit(2)
