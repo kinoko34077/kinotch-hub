@@ -106,7 +106,7 @@ def request(url, accept, *, missing_codes=(404, 410), api_auth=False, redirect_s
                 body = response.read(MAX_BODY + 1)
                 if len(body) > MAX_BODY:
                     raise ProbeUnavailable('RESPONSE_LIMIT')
-                return body, response.headers.get_content_type(), response.headers.get('Link', '')
+                return body, response.headers.get_content_type(), response.headers.get('Link', ''), fetch_url
         except HTTPError as error:
             status = error.code
             location = error.headers.get('Location') if error.headers else None
@@ -130,7 +130,7 @@ def get_api_page(path):
     result = request(API + path, 'application/vnd.github+json', api_auth=True)
     if result is None:
         raise CatalogError('PUBLIC_LIST_UNAVAILABLE')
-    body, _, link = result
+    body, _, link, _ = result
     try:
         return json.loads(body), link
     except (ValueError, UnicodeError):
@@ -216,7 +216,7 @@ def probe_scope(url):
     """Derive fetch scope only from already configured public destinations."""
     p = urlsplit(url)
     if p.scheme == 'https' and p.netloc == urlsplit(PAGES).netloc:
-        name = p.path.split('/')[1]
+        name = p.path.split('/')[1] if p.path.startswith('/') else ''
         if REPO.fullmatch(name) and name not in ('.','..'):
             return PAGES+'/'+name+'/'
     for base in EXTERNAL_URLS:
@@ -225,19 +225,27 @@ def probe_scope(url):
     raise CatalogError('UNAPPROVED_FETCH_SCOPE')
 
 
+class ProbePayload(bytes):
+    """Body plus effective public URL for resolving relative metadata after redirect."""
+    def __new__(cls, body, url):
+        instance = super().__new__(cls, body)
+        instance.url = url
+        return instance
+
+
 def probe(url, kind):
     result = request(url, {'html': 'text/html', 'manifest': 'application/manifest+json, application/json',
                            'image': 'image/*'}[kind], missing_codes=(410,), redirect_scope=probe_scope(url))
     if result is None:
         return None
-    body, media_type, _ = result
+    body, media_type, _, final_url = result
     if kind == 'html' and media_type not in ('text/html', 'application/xhtml+xml'):
         raise ProbeUnavailable('UNEXPECTED_HTML_MEDIA_TYPE')
     if kind == 'manifest' and media_type not in ('application/manifest+json', 'application/json'):
         return None
     if kind == 'image' and media_type not in ('image/png', 'image/svg+xml', 'image/jpeg', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon'):
         return None
-    return body
+    return ProbePayload(body, final_url)
 
 
 class PublicationMetadata(HTMLParser):
@@ -292,7 +300,8 @@ def html_icon(base, metadata, get, page_url=None):
 def manifest_app(base, html, get):
     """Positive publication metadata; installability/display mode is not an app condition."""
     metadata = html_metadata(html)
-    link = safe_url(metadata.href, base)
+    page_url = getattr(html, 'url', base)
+    link = safe_url(metadata.href, base, relative_to=page_url)
     title = title_text(metadata.app_name)
     icons = []
     if link:
@@ -308,6 +317,7 @@ def manifest_app(base, html, get):
             manifest = None
         if isinstance(manifest, dict):
             manifest_title = title_text(manifest.get('short_name')) or title_text(manifest.get('name'))
+            link = getattr(raw, 'url', link)
             start = safe_url(manifest.get('start_url'), base, relative_to=link)
             if manifest_title and start:
                 title = manifest_title
@@ -324,7 +334,7 @@ def manifest_app(base, html, get):
                 app['iconUrl'] = url
                 break
     if 'iconUrl' not in app:
-        icon = html_icon(base, metadata, get)
+        icon = html_icon(base, metadata, get, page_url=page_url)
         if icon:
             app['iconUrl'] = icon
     return app
@@ -361,7 +371,7 @@ def curated_app(definition, base, url, get):
         if icon_available(icon, get):
             app['iconUrl'] = icon
     if 'iconUrl' not in app:
-        icon = html_icon(base, html_metadata(html), get, page_url=url)
+        icon = html_icon(base, html_metadata(html), get, page_url=getattr(html, 'url', url))
         if icon:
             app['iconUrl'] = icon
     return app
