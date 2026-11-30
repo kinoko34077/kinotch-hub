@@ -102,7 +102,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(c.render_network_assets(runtime,html),(runtime,html))
         first,second=c.render_network_assets(runtime,html,('https://another.example/',))
         self.assertIn('["https://another.example/"]',first)
-        self.assertIn("frame-src 'self' "+c.PAGES+" https://another.example;",second)
+        self.assertIn("frame-src 'self' "+c.PAGES+" https://another.example blob:;",second)
+        _,no_external=c.render_network_assets(runtime,html,())
+        self.assertIn("frame-src 'self' "+c.PAGES+" blob:;",no_external)
         self.assertNotIn(c.EXTERNAL_URLS[0],first)
         self.assertNotIn(c.EXTERNAL_URLS[0].rstrip('/'),second)
     def test_external_definition_rejects_unapproved_network_destination(self):
