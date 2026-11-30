@@ -1,6 +1,7 @@
-"""Exercise PR #25's exact launcher against real public apps before publishing.
+"""Exercise the Hub launcher against real public apps, before or after publishing.
 
-Only the Hub's static shell is served from a pinned, local checkout.
+In candidate mode only the Hub's shell comes from a pinned checkout.
+In live-shell mode actual public assets are compared byte-for-byte.
 The real public catalog and real application responses remain unchanged.
 No authenticated browser, user data, production mutation or iframe rewriting.
 """
@@ -18,6 +19,8 @@ from r0_frame_probe import privacy_preserving_chromium
 CANDIDATE = pathlib.Path(sys.argv[2]).resolve()
 BLOB_FRAME_CONTROL = '--blob-frame-control' in sys.argv[3:]
 LIVE_SHELL = '--live-shell' in sys.argv[3:]
+PUBLISHED_EXTERNAL = '--published-external' in sys.argv[3:]
+assert not PUBLISHED_EXTERNAL or LIVE_SHELL
 assert not (LIVE_SHELL and BLOB_FRAME_CONTROL)
 FRAME_POLICY = "frame-src 'self' https://kinoko34077.github.io https://standby-display.kinotch.workers.dev;"
 FILES = {
@@ -71,7 +74,8 @@ def enter_candidate(page, app):
     tile.click(timeout=15000)
     element = page.locator('#surface iframe')
     expect(element).to_have_attribute('src',url)
-    expected = 'allow-scripts allow-same-origin allow-downloads' if origin(url)==PAGES else 'allow-scripts'
+    expected = ('allow-scripts allow-same-origin allow-downloads' if origin(url)==PAGES else
+                'allow-scripts allow-same-origin' if PUBLISHED_EXTERNAL else 'allow-scripts')
     expect(element).to_have_attribute('sandbox',expected)
     handle = element.element_handle()
     frame = handle.content_frame()
@@ -195,6 +199,8 @@ def standby_settings(browser, app):
 
         def normal_frame(hub):
             old=enter_candidate(hub,app)
+            if PUBLISHED_EXTERNAL:
+                return old
             assert app['canonicalUrl']=='https://standby-display.kinotch.workers.dev/'
             hub.evaluate("""url => {
               const old=document.querySelector('#surface iframe');
@@ -252,7 +258,7 @@ def observe(browser, engine):
     result=standby_settings(browser,apps['standby'])
     print('R4_STANDBY_SETTINGS '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked','testOnlyNormalOrigin':True,
+        'publishedAssets':assets,'serviceWorkers':'blocked','testOnlyNormalOrigin':not PUBLISHED_EXTERNAL,
         'result':result},ensure_ascii=False))
 
 
