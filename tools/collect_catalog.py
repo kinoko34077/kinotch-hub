@@ -63,7 +63,8 @@ def render_network_assets(runtime, html, urls=EXTERNAL_URLS):
     runtime, n = re.subn(r'(?m)^  const EXTERNAL_URLS=Object\.freeze\(.*\); // generated: publication-network$',
                          lambda _: '  const EXTERNAL_URLS=Object.freeze(' + literal + '); // generated: publication-network', runtime)
     origins = sorted({url.rstrip('/') for url in urls})
-    directive = "frame-src 'self' " + PAGES + (' ' + ' '.join(origins) if origins else '')
+    # WebKit treats a frame's Blob download as a frame-src navigation.
+    directive = "frame-src 'self' " + PAGES + (' ' + ' '.join(origins) if origins else '') + ' blob:'
     html, m = re.subn(r"frame-src [^;]+(?=;)", lambda _: directive, html)
     if n != 1 or m != 1:
         raise CatalogError('INVALID_NETWORK_ASSET_TEMPLATE')

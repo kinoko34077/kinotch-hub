@@ -5,7 +5,7 @@ import http.server
 import json
 import pathlib
 import threading
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeoutError
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
@@ -294,6 +294,97 @@ try:
             const bad=structuredClone(raw);bad.repositories[0].visibility='private';
             try{CatalogRuntime.admit(bad);return false}catch{return true}
         }""")
+        ctx.close()
+
+        # Actual production-origin routing, served entirely by mock responses.
+        # The existing localhost fixture must remain opaque.
+        ctx=browser.new_context(service_workers='block',accept_downloads=True)
+        page=ctx.new_page()
+        prod='https://kinoko34077.github.io/kinotch-hub/'
+        data=catalog_fixture()
+        now=data['generatedAt']
+        data['repositories'].append(dict(id='99',fullName='kinoko34077/new-app',visibility='public',archived=False,observedAt=now))
+        data['applications'].append(dict(id='repo:99:main',repositoryId='99',title='New app',kind='application',canonicalUrl='https://kinoko34077.github.io/new-app/',publication=dict(basis='github-pages',observedAt=now)))
+        probe_html="""<!doctype html><button id="save">Save</button><button id="export">Export</button><output id="result"></output><script>
+        document.querySelector('#save').onclick=()=>{
+          const out={storage:false,parentAccess:false};
+          try{localStorage.setItem('hub-r4-probe','value');out.storage=localStorage.getItem('hub-r4-probe')==='value'}catch{}
+          try{out.parentAccess=parent!==self&&!!parent.document.body}catch{}
+          document.querySelector('#result').textContent=JSON.stringify(out);
+        };
+        document.querySelector('#export').onclick=()=>{
+          const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['r4-export'],{type:'text/plain'}));a.download='r4.txt';a.click();
+        };
+        </script>"""
+        def prod_route(route):
+            url=route.request.url
+            if url==prod+'catalog.json':
+                return route.fulfill(status=200,json=data)
+            if url.startswith(prod):
+                name=url[len(prod):].split('?')[0].split('#')[0] or 'index.html'
+                if name in ('index.html','app.js','catalog-runtime.js','style.css','fixture.html','manifest.webmanifest','icon.svg'):
+                    return route.fulfill(path=str(ROOT/'preview'/name))
+                return route.abort()
+            if url in ('https://kinoko34077.github.io/new-app/','https://standby-display.kinotch.workers.dev/'):
+                return route.fulfill(status=200,body=probe_html,content_type='text/html')
+            return route.abort()
+        page.route('https://**/*',prod_route)
+        page.goto(prod+'#fixture')
+        expect(page.locator('#apps button')).to_have_count(6)
+        policy=page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute('content')
+        directives={part.strip().split()[0]:part.strip().split()[1:] for part in policy.split(';') if part.strip()}
+        assert directives['frame-src']==["'self'",'https://kinoko34077.github.io','https://standby-display.kinotch.workers.dev','blob:']
+        assert directives['script-src']==["'self'"] and directives['object-src']==["'none'"]
+        assert page.evaluate("""() => {
+          const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
+          const items=CatalogRuntime.admit(raw).items;
+          const app=items.find(a=>a.id==='repo:99:main');
+          return CatalogRuntime.launchSandbox(app,location.origin)==='allow-scripts allow-same-origin allow-downloads'
+            && CatalogRuntime.launchSandbox({...app},location.origin)==='allow-scripts'
+            && CatalogRuntime.launchSandbox(app,'https://other.example')==='allow-scripts'
+            && CatalogRuntime.launchSandbox(CatalogRuntime.fixture,location.origin)==='allow-scripts';
+        }""")
+        page.locator('[data-app-id="repo:99:main"]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin allow-downloads')
+        frame=page.frame_locator('iframe')
+        frame.locator('#save').click()
+        assert json.loads(frame.locator('#result').inner_text())=={'storage':True,'parentAccess':True}
+        assert page.evaluate("localStorage.getItem('hub-r4-probe')")=='value'
+        with page.expect_download() as event:
+            frame.locator('#export').click()
+        download=event.value
+        assert pathlib.Path(download.path()).read_text()=='r4-export'
+        download.delete()
+        go_home(page)
+        page.locator('[data-alias=clock]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        frame=page.frame_locator('iframe')
+        frame.locator('#save').click()
+        assert json.loads(frame.locator('#result').inner_text())=={'storage':False,'parentAccess':False}
+        # The frame-source change must not grant downloads to opaque apps.
+        try:
+            with page.expect_download(timeout=2000):
+                frame.locator('#export').click(timeout=1000)
+        except PlaywrightTimeoutError as exc:
+            assert 'download' in str(exc), str(exc)
+        else:
+            raise AssertionError('opaque external app unexpectedly downloaded a file')
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        go_home(page)
+        page.locator('[data-app-id=probe]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        go_home(page)
+        # Simulate an old cached runtime API with the new app.js. No exception
+        # or permission escalation while independently cached assets mix.
+        runtime=(ROOT/'preview/catalog-runtime.js').read_text(encoding='utf-8')
+        assert runtime.count('key,launchSandbox}')==1
+        old_api=runtime.replace('key,launchSandbox}','key}')
+        page.route(prod+'catalog-runtime.js',lambda route:route.fulfill(body=old_api,content_type='application/javascript'))
+        page.reload()
+        page.locator('[data-app-id="repo:99:main"]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        expect(page.locator('#stage')).to_be_visible()
+        go_home(page)
         ctx.close()
         browser.close()
     print('PASS: icon grid, context menu, native share mock, clipboard fallback, manual copy, keyboard, touch long press/scroll/tap, 2 viewports, input, isolation, return, data-driven routing (mocked), stale links retained, edge home dock/swipe/reposition, public repository references, live refresh interaction continuity, manifest, offline shell')
