@@ -4,6 +4,9 @@ const CatalogRuntime=(()=>{
   const DAY=86400000, OWNER='kinoko34077', PAGES='https://kinoko34077.github.io';
   const EXTERNAL_URLS=Object.freeze(["https://standby-display.kinotch.workers.dev/"]); // generated: publication-network
   const key='kinotch-hub.catalog.v1';
+  // Only catalog-admitted Pages entries may enter the approved shared origin.
+  // This is a trust boundary, NOT isolation from the Hub parent.
+  const managedPages=new WeakSet();
   // Cosmetic fallback metadata only; never an admission or launch policy.
   const appearance=Object.freeze({
     'repo:1408820750:main':{alias:'tarot',glyph:'✦'},
@@ -39,8 +42,10 @@ const CatalogRuntime=(()=>{
       ids.add(a.id);urls.add(a.canonicalUrl);
       if(a.kind==='documentation')continue;
       const p=appearance[a.id];
-      items.push(Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
-        note:''}));
+      const item=Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
+        note:''});
+      if(!external&&a.publication.basis==='github-pages')managedPages.add(item);
+      items.push(item);
     }
     return {data,generated,expires,items:items.sort((a,b)=>a.title.localeCompare(b.title,'ja'))};
   }
@@ -60,5 +65,11 @@ const CatalogRuntime=(()=>{
     }catch{return old?{...old,source:'cached'}:null;}
     finally{clearTimeout(timer);}
   }
-  return Object.freeze({fixture,admit,read,key});
+  function launchSandbox(app,hubOrigin){
+    if(managedPages.has(app)&&hubOrigin===PAGES&&new URL(app.url).origin===PAGES){
+      return 'allow-scripts allow-same-origin allow-downloads';
+    }
+    return 'allow-scripts';
+  }
+  return Object.freeze({fixture,admit,read,key,launchSandbox});
 })();
