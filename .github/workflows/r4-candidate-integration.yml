@@ -35,5 +35,5 @@ jobs:
         run: python -m playwright install --with-deps ${{ matrix.engine }}
       - name: Exact candidate head check
         run: test "$(git -C .candidate rev-parse HEAD)" = 618ecbde47e3314df79218b64b31acc3f276cb1b
-      - name: Observe actual launcher and public app integration
-        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview
+      - name: Observe frame-src Blob control with actual launcher and public apps
+        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --blob-frame-control
