@@ -251,7 +251,7 @@ def standby_settings(browser, app):
         ctx.close()
 
 
-def standby_capabilities(browser, app, mode):
+def standby_capabilities(browser, app, mode, engine):
     # All geolocation comes from a synthetic coordinate in a disposable CI
     # browser. No real position, no user profile, no API network transmission.
     from urllib.parse import parse_qs
@@ -264,7 +264,7 @@ def standby_capabilities(browser, app, mode):
     try:
         ctx.set_geolocation({'latitude':0,'longitude':0,'accuracy':100})
         granted=mode!='candidate-denied'
-        if granted:
+        if granted and engine!='chromium':
             ctx.grant_permissions(['geolocation'],origin=app_origin)
         def route_request(route):
             u=urlsplit(route.request.url)
@@ -294,6 +294,18 @@ def standby_capabilities(browser, app, mode):
             return route.abort()
         ctx.route('**/*',route_request)
         page=ctx.new_page()
+        if engine=='chromium':
+            # CDP permission settings are scoped to this disposable context
+            # and the exact embedding/embedded pair. grantPermissions would
+            # deny unrelated permissions and miss the cross-origin pair.
+            session=ctx.new_cdp_session(page)
+            info=session.send('Target.getTargetInfo')['targetInfo']
+            assert info.get('browserContextId'), 'test context ID missing'
+            outer=app_origin if mode=='direct-granted' else PAGES
+            for feature,setting in [('geolocation','granted' if granted else 'denied'),('screen-wake-lock','granted')]:
+                session.send('Browser.setPermission',{'permission':{'name':feature},'setting':setting,
+                    'origin':outer,'embeddedOrigin':app_origin,'browserContextId':info['browserContextId']})
+            session.detach()
         page.on('console',lambda m: errors.append(m.text[:240])
                 if m.type in ('error','warning') and
                 any(k in m.text.lower() for k in ('wake lock','wake-lock','geolocation','location lookup','permission policy','permissions policy')) else None)
@@ -359,7 +371,7 @@ def observe(browser, engine):
     results={}
     for mode in ('direct-granted','hub-granted','candidate-granted','candidate-denied'):
         try:
-            results[mode]=standby_capabilities(browser,apps['standby'],mode)
+            results[mode]=standby_capabilities(browser,apps['standby'],mode,engine)
         except Exception as exc:
             results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
     print('R4_STANDBY_CAPABILITIES '+json.dumps({
