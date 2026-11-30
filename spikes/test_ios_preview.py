@@ -298,7 +298,7 @@ try:
 
         # Actual production-origin routing, served entirely by mock responses.
         # The existing localhost fixture must remain opaque.
-        ctx=browser.new_context(service_workers='block',accept_downloads=True)
+        ctx=browser.new_context(service_workers='block',accept_downloads=True,geolocation={'latitude':0,'longitude':0})
         page=ctx.new_page()
         prod='https://kinoko34077.github.io/kinotch-hub/'
         data=catalog_fixture()
@@ -349,7 +349,7 @@ try:
           const items=CatalogRuntime.admit(raw).items;
           const app=items.find(a=>a.id==='repo:99:main');
           const external=items.find(a=>a.alias==='clock');
-          return CatalogRuntime.launchAllow(external,location.origin)==='screen-wake-lock https://standby-display.kinotch.workers.dev'
+          return CatalogRuntime.launchAllow(external,location.origin)==='screen-wake-lock https://standby-display.kinotch.workers.dev; geolocation https://standby-display.kinotch.workers.dev'
             && CatalogRuntime.launchAllow({...external},location.origin)===''
             && CatalogRuntime.launchAllow(external,'https://other.example')===''
             && CatalogRuntime.launchAllow(app,location.origin)===''
@@ -378,15 +378,25 @@ try:
         go_home(page)
         page.locator('[data-alias=clock]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin')
-        expect(page.locator('iframe')).to_have_attribute('allow','screen-wake-lock https://standby-display.kinotch.workers.dev')
+        expect(page.locator('iframe')).to_have_attribute('allow','screen-wake-lock https://standby-display.kinotch.workers.dev; geolocation https://standby-display.kinotch.workers.dev')
         frame=page.frame_locator('iframe')
         frame.locator('#save').click()
         assert json.loads(frame.locator('#result').inner_text())=={'storage':True,'parentAccess':False}
         assert frame.locator('#result').evaluate("""() => {
           const p=document.permissionsPolicy||document.featurePolicy;
-          return p.allowsFeature('screen-wake-lock')&&!p.allowsFeature('geolocation')
+          return p.allowsFeature('screen-wake-lock')&&p.allowsFeature('geolocation')
             && !p.allowsFeature('camera')&&!p.allowsFeature('microphone')&&!p.allowsFeature('clipboard-read');
         }""")
+        # Delegation is not a browser permission grant. Fresh context, synthetic
+        # coordinates only, no grant_permissions and no outgoing location request.
+        assert frame.locator('#result').evaluate("""async () => {
+          const permission=await navigator.permissions.query({name:'geolocation'});
+          return permission.state!=='granted';
+        }""")
+        assert frame.locator('#result').evaluate("""() => new Promise(resolve=>{
+          const timer=setTimeout(()=>resolve(true),2500);
+          navigator.geolocation.getCurrentPosition(()=>{clearTimeout(timer);resolve(false)},()=>{clearTimeout(timer);resolve(true)},{timeout:1500,maximumAge:0});
+        })""")
         # Normal external origin must not grant downloads or parent DOM access.
         try:
             with page.expect_download(timeout=2000):
