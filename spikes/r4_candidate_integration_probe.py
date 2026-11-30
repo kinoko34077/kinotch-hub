@@ -15,6 +15,8 @@ from r0_public_continuity_probe import (
 from r0_frame_probe import privacy_preserving_chromium
 
 CANDIDATE = pathlib.Path(sys.argv[2]).resolve()
+BLOB_FRAME_CONTROL = '--blob-frame-control' in sys.argv[3:]
+FRAME_POLICY = "frame-src 'self' https://kinoko34077.github.io https://standby-display.kinotch.workers.dev;"
 FILES = {
     '': 'index.html', 'index.html': 'index.html', 'app.js': 'app.js',
     'catalog-runtime.js': 'catalog-runtime.js', 'style.css': 'style.css',
@@ -32,7 +34,13 @@ def candidate_context(browser):
             return route.abort()
         suffix = urlsplit(url).path[len(urlsplit(HUB).path):]
         if suffix in FILES:
-            return route.fulfill(path=str(CANDIDATE / FILES[suffix]))
+            path = CANDIDATE / FILES[suffix]
+            if BLOB_FRAME_CONTROL and FILES[suffix] == 'index.html':
+                html = path.read_text(encoding='utf-8')
+                assert html.count(FRAME_POLICY) == 1
+                html = html.replace(FRAME_POLICY, FRAME_POLICY[:-1] + ' blob:;')
+                return route.fulfill(body=html, content_type='text/html; charset=utf-8')
+            return route.fulfill(path=str(path))
         # Catalog must be the live public response, not a test fixture.
         if suffix == 'catalog.json':
             return route.continue_()
@@ -101,7 +109,7 @@ def observe(browser, engine):
     print('R4_CANDIDATE_INTEGRATION '+json.dumps({
         'engine':engine,'browser':browser.version,'candidateHead':'618ecbde47e3314df79218b64b31acc3f276cb1b',
         'catalogGeneratedAt':generated,'shell':'exact-head static response override',
-        'serviceWorkers':'blocked','results':results},ensure_ascii=False))
+        'serviceWorkers':'blocked','frameSrcBlobControl':BLOB_FRAME_CONTROL,'results':results},ensure_ascii=False))
     if any(r['status']!='PASS' for r in results.values()):
         raise SystemExit(2)
 
