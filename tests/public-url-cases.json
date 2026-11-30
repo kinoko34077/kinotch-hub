@@ -1,0 +1,113 @@
+{
+  "base": "https://kinoko34077.github.io/new-app/",
+  "cases": [
+    {
+      "url": "https://kinoko34077.github.io/new-app/",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/index.html?mode=dark#settings",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%E9%9F%B3%E6%A5%BD/%E7%B7%A8%E9%9B%86.html?lang=ja#panel",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/a%20b.html",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?lang=ja&theme=dark",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/#chapter-2",
+      "ok": true
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%2e%2e/",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%252e%252e/",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%2fother/",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%5Cother/",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%00",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%FF",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/%zz",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?token=fixture",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?X-Amz-Signature=fixture",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?%61ccess_token=fixture",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/#access_token=fixture",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?mode=ok%26token%3Dfixture",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?mode=%0a",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/?mode=%2526token",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/a//b",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/other/",
+      "ok": false
+    },
+    {
+      "url": "https://user@kinoko34077.github.io/new-app/",
+      "ok": false
+    },
+    {
+      "url": "https://127.0.0.1/new-app/",
+      "ok": false
+    },
+    {
+      "url": "https://example.org/new-app/",
+      "ok": false
+    },
+    {
+      "url": "http://kinoko34077.github.io/new-app/",
+      "ok": false
+    },
+    {
+      "url": "https://kinoko34077.github.io/new-app/../other/",
+      "ok": false
+    }
+  ]
+}
