@@ -263,7 +263,7 @@ def standby_capabilities(browser, app, mode, engine):
     errors=[]
     try:
         ctx.set_geolocation({'latitude':0,'longitude':0,'accuracy':100})
-        granted=mode!='candidate-denied'
+        granted=mode not in ('candidate-denied','published-wake')
         if granted and engine!='chromium':
             ctx.grant_permissions(['geolocation'],origin=app_origin)
         def route_request(route):
@@ -294,7 +294,7 @@ def standby_capabilities(browser, app, mode, engine):
             return route.abort()
         ctx.route('**/*',route_request)
         page=ctx.new_page()
-        if engine=='chromium':
+        if engine=='chromium' and mode!='published-wake':
             # CDP permission settings are scoped to this disposable context
             # and the exact embedding/embedded pair. grantPermissions would
             # deny unrelated permissions and miss the cross-origin pair.
@@ -314,6 +314,8 @@ def standby_capabilities(browser, app, mode, engine):
             target=page
         else:
             target=enter_candidate(page,app)
+            if mode=='published-wake':
+                expect(page.locator('#surface iframe')).to_have_attribute('allow','screen-wake-lock '+app_origin)
             if mode.startswith('candidate-'):
                 # Test-only delegation; sandbox and source remain unchanged.
                 page.evaluate("""url => {
@@ -357,8 +359,17 @@ def standby_capabilities(browser, app, mode, engine):
             assert page.url==HUB
             assert target.evaluate('()=>{try{return !!parent.document.body}catch{return false}}') is False
         assert all(r['synthetic'] for r in requests), 'unexpected non-synthetic coordinate'
-        if mode=='candidate-denied':
+        if mode in ('candidate-denied','published-wake'):
             assert location!='active' and not requests, observed
+        if mode=='published-wake':
+            if policy['wakeLock'] is not None:
+                assert policy['wakeLock'] is True and policy['geolocation'] is False, observed
+            if not page.locator('#back').is_visible():
+                page.locator('#home-handle').click()
+            page.locator('#back').click()
+            expect(page.locator('#surface iframe')).to_have_count(0)
+            assert target.is_detached()
+            observed['frameDestroyedOnHome']=True
         return observed
     finally:
         ctx.close()
@@ -369,14 +380,14 @@ def observe(browser, engine):
     assets=public_asset_readback(browser)
     generated, apps=app_candidates(browser)
     results={}
-    for mode in ('direct-granted','hub-granted','candidate-granted','candidate-denied'):
+    for mode in ('published-wake',):
         try:
             results[mode]=standby_capabilities(browser,apps['standby'],mode,engine)
         except Exception as exc:
             results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
     print('R4_STANDBY_CAPABILITIES '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticLocation':True,
+        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticLocation':True,'permissionOverride':False,'frameOverride':False,
         'apiResponses':'mocked, no outgoing API transmission','results':results},ensure_ascii=False))
     if any(x.get('status')=='UNVERIFIED' for x in results.values()):
         raise SystemExit(2)

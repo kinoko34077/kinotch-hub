@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: dc114a542dcabab8568249594e1401dbea3b1ed0
+          ref: bd66e93a7041b57f611552c62a891e7aa728f297
           path: .candidate
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
@@ -34,6 +34,6 @@ jobs:
       - name: Install engine
         run: python -m playwright install --with-deps ${{ matrix.engine }}
       - name: Exact candidate head check
-        run: test "$(git -C .candidate rev-parse HEAD)" = dc114a542dcabab8568249594e1401dbea3b1ed0
+        run: test "$(git -C .candidate rev-parse HEAD)" = bd66e93a7041b57f611552c62a891e7aa728f297
       - name: Verify deployed launcher assets and actual public apps
         run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --live-shell --published-external
