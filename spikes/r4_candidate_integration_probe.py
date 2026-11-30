@@ -170,24 +170,90 @@ def observe_standby(browser, app, mode):
         ctx.close()
 
 
+def standby_settings(browser, app):
+    # UI-only writes to a disposable profile; no real account/data, no permission grants.
+    ctx=disposable(browser)
+    try:
+        def open_settings(target):
+            target.locator('html[data-clock-mode="modern"]').wait_for(state='attached',timeout=18000)
+            target.locator('#hour').click(timeout=5000)
+            target.locator('#settings-open').click(timeout=5000)
+            expect(target.locator('#settings-overlay')).to_be_visible()
+            target.locator('#settings-category-clock').click()
+            return read(target)
+
+        def read(target):
+            return {k:target.locator('#setting-clock-'+k).is_checked()
+                    for k in ('seconds','fast-blink')}
+
+        def toggle(target, key):
+            before=read(target)[key]
+            target.locator('label.control-row:has(#setting-clock-'+key+')').click()
+            assert read(target)[key] != before
+            assert '自動保存に失敗' not in target.locator('#settings-status').inner_text()
+            return read(target)
+
+        def normal_frame(hub):
+            old=enter_candidate(hub,app)
+            assert app['canonicalUrl']=='https://standby-display.kinotch.workers.dev/'
+            hub.evaluate("""url => {
+              const old=document.querySelector('#surface iframe');
+              const frame=document.createElement('iframe');
+              frame.title=old.title;frame.referrerPolicy=old.referrerPolicy;
+              frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+              frame.src=url;old.replaceWith(frame);
+            }""",app['canonicalUrl'])
+            frame=hub.locator('#surface iframe').element_handle().content_frame()
+            assert frame is not None
+            frame.wait_for_url(lambda u: origin(u)==origin(app['canonicalUrl']),
+                               wait_until='domcontentloaded',timeout=20000)
+            return frame
+
+        direct=ctx.new_page()
+        direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+        initial=open_settings(direct)
+        direct_saved=toggle(direct,'seconds')
+        direct.close()
+        direct=ctx.new_page()
+        direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+        direct_reopen=open_settings(direct)
+        assert direct_reopen==direct_saved, (direct_reopen,direct_saved)
+        direct.close()
+        hub=ctx.new_page()
+        frame=normal_frame(hub)
+        hub_before=open_settings(frame)
+        hub_saved=toggle(frame,'fast-blink')
+        frame=normal_frame(hub)
+        hub_reopen=open_settings(frame)
+        assert hub_reopen==hub_saved, (hub_reopen,hub_saved)
+        boundary=frame.evaluate("""() => {
+          let parentAccess=false;
+          try{parentAccess=!!parent.document.body}catch{}
+          return {origin:self.origin,parentAccess}
+        }""")
+        assert boundary=={'origin':origin(app['canonicalUrl']),'parentAccess':False}, boundary
+        hub.close()
+        direct=ctx.new_page()
+        direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+        direct_after=open_settings(direct)
+        return {'initial':initial,'directSaved':direct_saved,'directReopen':direct_reopen,
+                'hubBefore':hub_before,'hubSaved':hub_saved,'hubReopen':hub_reopen,
+                'directAfter':direct_after,'boundary':boundary,
+                'directToEmbeddedShared':hub_before==direct_saved,
+                'embeddedToDirectShared':direct_after==hub_saved}
+    finally:
+        ctx.close()
+
+
 def observe(browser, engine):
     assert LIVE_SHELL
     assets=public_asset_readback(browser)
     generated, apps=app_candidates(browser)
-    app=apps['standby']
-    results={}
-    for mode in ('direct','actual-hub','normal-origin-control'):
-        try:
-            results[mode]=observe_standby(browser,app,mode)
-        except Exception as exc:
-            results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
-    print('R4_STANDBY_DIAG '+json.dumps({
+    result=standby_settings(browser,apps['standby'])
+    print('R4_STANDBY_SETTINGS '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked',
-        'results':results},ensure_ascii=False))
-    if any(x.get('status')=='UNVERIFIED' for x in results.values()):
-        raise SystemExit(2)
-    # Observation only: modern/legacy difference is not a test harness error.
+        'publishedAssets':assets,'serviceWorkers':'blocked','testOnlyNormalOrigin':True,
+        'result':result},ensure_ascii=False))
 
 
 def main():
