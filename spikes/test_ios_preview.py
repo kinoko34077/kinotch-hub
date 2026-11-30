@@ -374,6 +374,17 @@ try:
         page.locator('[data-app-id=probe]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
         go_home(page)
+        # Simulate an old cached runtime API with the new app.js. No exception
+        # or permission escalation while independently cached assets mix.
+        runtime=(ROOT/'preview/catalog-runtime.js').read_text(encoding='utf-8')
+        assert runtime.count('key,launchSandbox}')==1
+        old_api=runtime.replace('key,launchSandbox}','key}')
+        page.route(prod+'catalog-runtime.js',lambda route:route.fulfill(body=old_api,content_type='application/javascript'))
+        page.reload()
+        page.locator('[data-app-id="repo:99:main"]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        expect(page.locator('#stage')).to_be_visible()
+        go_home(page)
         ctx.close()
         browser.close()
     print('PASS: icon grid, context menu, native share mock, clipboard fallback, manual copy, keyboard, touch long press/scroll/tap, 2 viewports, input, isolation, return, data-driven routing (mocked), stale links retained, edge home dock/swipe/reposition, public repository references, live refresh interaction continuity, manifest, offline shell')
