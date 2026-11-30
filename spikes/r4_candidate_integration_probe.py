@@ -455,6 +455,13 @@ def audio_operation(browser, app, key, mode):
         else:
             play.click(timeout=8000)
         summary=target.locator('details.offline-tool > summary')
+        if not summary.is_visible():
+            assert key=='audio-time-frequency-lab', 'expected export UI missing'
+            assert target.locator('body').get_attribute('data-legacy-tools')!='1'
+            result['exportStatus']='NOT_EXPOSED_IN_NORMAL_UI'
+            result['renderEnabled']=target.locator('#render').is_enabled()
+            result['status']='OBSERVED'
+            return result
         if not target.locator('#render').is_visible():
             summary.click(timeout=8000)
         render=target.locator('#render')
@@ -486,6 +493,7 @@ def observe(browser, engine):
     generated, apps=audio_apps(browser)
     results={}
     for key,app in apps.items():
+        if '--atf-only' in sys.argv[3:] and key!='audio-time-frequency-lab': continue
         results[key]={mode:audio_operation(browser,app,key,mode) for mode in ('direct','hub')}
     print('R4_AUDIO_OPERATIONS '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
