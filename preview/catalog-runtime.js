@@ -104,7 +104,12 @@ const CatalogRuntime=(()=>{
   }
   function launchAllow(app,hubOrigin){
     const origin=managedExternalOrigin(app,hubOrigin);
-    return origin?'screen-wake-lock '+origin:'';
+    if(!origin)return '';
+    const features=['screen-wake-lock'];
+    // Restore the existing Standby weather/moon capability, not a browser grant.
+    // Other external origins do not inherit location access from admission alone.
+    if(origin==='https://standby-display.kinotch.workers.dev')features.push('geolocation');
+    return features.map(feature=>feature+' '+origin).join('; ');
   }
   return Object.freeze({fixture,admit,read,key,launchSandbox,launchAllow});
 })();
