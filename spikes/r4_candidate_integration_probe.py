@@ -251,15 +251,123 @@ def standby_settings(browser, app):
         ctx.close()
 
 
+def standby_capabilities(browser, app, mode):
+    # All geolocation comes from a synthetic coordinate in a disposable CI
+    # browser. No real position, no user profile, no API network transmission.
+    from urllib.parse import parse_qs
+    ctx=disposable(browser)
+    app_origin=origin(app['canonicalUrl'])
+    api_origin='https://api.kinotch.workers.dev'
+    assert app_origin=='https://standby-display.kinotch.workers.dev'
+    requests=[]
+    errors=[]
+    try:
+        ctx.set_geolocation({'latitude':0,'longitude':0,'accuracy':100})
+        granted=mode!='candidate-denied'
+        if granted:
+            ctx.grant_permissions(['geolocation'],origin=app_origin)
+        def route_request(route):
+            u=urlsplit(route.request.url)
+            if route.request.method not in ('GET','HEAD','OPTIONS'):
+                return route.abort()
+            if origin(route.request.url)==api_origin:
+                paths={'/v1/time':{'serverTime':1700000000000},
+                       '/v1/calendar/rokuyo':[{'rokuyo':'先勝'}],
+                       '/v1/weather':{'weather':'Clear','temp':17},
+                       '/v1/astronomy/moon':{'result':[{'age':14.5}]}}
+                if u.path not in paths:
+                    return route.abort()
+                if u.path in ('/v1/weather','/v1/astronomy/moon'):
+                    q=parse_qs(u.query)
+                    # Never transmit coordinates or log non-synthetic values.
+                    try:
+                        synthetic=float(q['lat'][0])==0 and float(q['lon'][0])==0
+                    except (KeyError,ValueError,IndexError):
+                        synthetic=False
+                    requests.append({'path':u.path,'synthetic':synthetic})
+                    if not synthetic:
+                        return route.abort()
+                return route.fulfill(status=200,json=paths[u.path],
+                    headers={'Access-Control-Allow-Origin':'*'})
+            if origin(route.request.url) in (PAGES,app_origin):
+                return route.continue_()
+            return route.abort()
+        ctx.route('**/*',route_request)
+        page=ctx.new_page()
+        page.on('console',lambda m: errors.append(m.text[:240])
+                if m.type in ('error','warning') and
+                any(k in m.text.lower() for k in ('wake lock','wake-lock','geolocation','location lookup','permission policy','permissions policy')) else None)
+        if mode=='direct-granted':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+            target=page
+        else:
+            target=enter_candidate(page,app)
+            if mode.startswith('candidate-'):
+                # Test-only delegation; sandbox and source remain unchanged.
+                page.evaluate("""url => {
+                  const old=document.querySelector('#surface iframe');
+                  const frame=document.createElement('iframe');
+                  frame.title=old.title;frame.referrerPolicy=old.referrerPolicy;
+                  frame.setAttribute('sandbox',old.getAttribute('sandbox'));
+                  frame.setAttribute('allow','geolocation '+new URL(url).origin+'; screen-wake-lock '+new URL(url).origin);
+                  frame.src=url;old.replaceWith(frame);
+                }""",app['canonicalUrl'])
+                target=page.locator('#surface iframe').element_handle().content_frame()
+                assert target is not None
+                target.wait_for_url(lambda u: origin(u)==app_origin,wait_until='domcontentloaded',timeout=20000)
+        target.locator('html[data-clock-mode="modern"]').wait_for(state='attached',timeout=18000)
+        # Browser policy status is only diagnostic; actual application status is decisive.
+        policy=target.evaluate("""() => {
+          const p=document.permissionsPolicy||document.featurePolicy;
+          const known=p&&p.features?p.features():null;
+          const state=k=>p&&(!known||known.includes(k))?p.allowsFeature(k):null;
+          return {geolocation:state('geolocation'),wakeLock:state('screen-wake-lock'),
+                  wakeLockApi:!!navigator.wakeLock,visibility:document.visibilityState};
+        }""")
+        try:
+            target.locator('#location-status:is([data-status="active"],[data-status="error"])').wait_for(state='attached',timeout=14000)
+        except Exception:
+            pass
+        try:
+            target.locator('#wake-lock-status:is([data-status="active"],[data-status="error"],[data-status="unsupported"])').wait_for(state='attached',timeout=5000)
+        except Exception:
+            pass
+        location=target.locator('#location-status').get_attribute('data-status')
+        wake=target.locator('#wake-lock-status').get_attribute('data-status')
+        if location=='active':
+            expect(target.locator('#weather')).to_have_text('☀17℃',timeout=12000)
+            expect(target.locator('#moon-phase')).to_have_text('🌕',timeout=12000)
+        observed={'locationStatus':location,'wakeStatus':wake,'policy':policy,
+                  'weather':target.locator('#weather').inner_text(),
+                  'moon':target.locator('#moon-phase').inner_text(),
+                  'mockRequests':requests,'errors':errors[:8]}
+        if mode!='direct-granted':
+            assert page.url==HUB
+            assert target.evaluate('()=>{try{return !!parent.document.body}catch{return false}}') is False
+        assert all(r['synthetic'] for r in requests), 'unexpected non-synthetic coordinate'
+        if mode=='candidate-denied':
+            assert location!='active' and not requests, observed
+        return observed
+    finally:
+        ctx.close()
+
+
 def observe(browser, engine):
-    assert LIVE_SHELL
+    assert LIVE_SHELL and PUBLISHED_EXTERNAL
     assets=public_asset_readback(browser)
     generated, apps=app_candidates(browser)
-    result=standby_settings(browser,apps['standby'])
-    print('R4_STANDBY_SETTINGS '+json.dumps({
+    results={}
+    for mode in ('direct-granted','hub-granted','candidate-granted','candidate-denied'):
+        try:
+            results[mode]=standby_capabilities(browser,apps['standby'],mode)
+        except Exception as exc:
+            results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
+    print('R4_STANDBY_CAPABILITIES '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked','testOnlyNormalOrigin':not PUBLISHED_EXTERNAL,
-        'result':result},ensure_ascii=False))
+        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticLocation':True,
+        'apiResponses':'mocked, no outgoing API transmission','results':results},ensure_ascii=False))
+    if any(x.get('status')=='UNVERIFIED' for x in results.values()):
+        raise SystemExit(2)
 
 
 def main():
