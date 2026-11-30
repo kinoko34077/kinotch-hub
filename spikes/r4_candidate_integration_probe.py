@@ -689,12 +689,12 @@ def piano_note(browser,app,mode):
             page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
             target=page
         else:target=enter_candidate(page,app)
-        keys=target.locator('[data-keyboard-viewport="upper"] [data-key-color="white"] [data-depth][data-invalid="false"]')
+        keys=target.locator('[data-keyboard-viewport="lower"] [data-key-color="white"] [data-depth][data-invalid="false"]')
         expect(keys.first).to_be_visible(timeout=25000)
         # Locate a visible, labelled, playable white segment unobstructed
         # by black keys. Frame-local hit test; bounding_box is top-level.
         point=target.evaluate("""() => {
-          for(const el of document.querySelectorAll('[data-keyboard-viewport="upper"] [data-key-color="white"] [data-depth][data-invalid="false"]')){
+          for(const el of document.querySelectorAll('[data-keyboard-viewport="lower"] [data-key-color="white"] [data-depth][data-invalid="false"]')){
             if(!el.textContent.trim())continue;
             const r=el.getBoundingClientRect(), x=r.left+r.width/2,y=r.top+r.height/2;
             if(x<10||x>innerWidth-10||y<10||y>innerHeight-10)continue;
@@ -704,7 +704,7 @@ def piano_note(browser,app,mode):
           }return null;
         }""")
         assert point,'no visible playable note segment'
-        key=target.locator('[data-keyboard-viewport="upper"] [data-key-color="white"][data-key-column="'+point['column']+'"] [data-depth="'+point['depth']+'"]')
+        key=target.locator('[data-keyboard-viewport="lower"] [data-key-color="white"][data-key-column="'+point['column']+'"] [data-depth="'+point['depth']+'"]')
         box=key.bounding_box()
         assert box
         x,y=box['x']+box['width']/2,box['y']+box['height']/2
@@ -732,9 +732,16 @@ def pwa_live(browser):
         expect(page.locator('#catalog-status')).to_contain_text('更新 ',timeout=20000)
         before=page.locator('#apps button[data-app-id]').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
         assert before
-        page.wait_for_function('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.active)',timeout=30000)
+        import time
+        def await_eval(expression,seconds):
+            until=time.monotonic()+seconds
+            while time.monotonic()<until:
+                if page.evaluate(expression):return
+                page.wait_for_timeout(250)
+            raise AssertionError('SW wait timeout: '+expression)
+        await_eval('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.active)',30)
         page.reload(wait_until='domcontentloaded',timeout=25000)
-        page.wait_for_function('!!navigator.serviceWorker.controller',timeout=20000)
+        await_eval('()=>!!navigator.serviceWorker.controller',20)
         caches_seen=page.evaluate("""async () => {
             const r=await navigator.serviceWorker.ready;
             const keys=await caches.keys();
