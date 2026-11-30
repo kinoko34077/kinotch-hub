@@ -91,7 +91,7 @@ def observe(browser, engine):
     results={}
     if 'gesture' in apps:
         results['gesture']=gesture_operation(browser,apps['gesture'],
-                    context_factory=candidate_context,enter_app=enter_candidate,diagnostic=False)
+                    context_factory=candidate_context,enter_app=enter_candidate,diagnostic=False,context_events=True)
     else:
         results['gesture']={'status':'UNVERIFIED','reason':'catalog entry absent'}
     try:
