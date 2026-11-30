@@ -487,18 +487,172 @@ def audio_operation(browser, app, key, mode):
     return result
 
 
+def remaining_apps(browser):
+    generated, apps=app_candidates(browser)
+    ctx=disposable(browser)
+    try:
+        response=ctx.request.get(HUB+'catalog.json',timeout=20000)
+        assert response.ok
+        data=response.json()
+        repos={r['id']:r for r in data['repositories'] if r['visibility']=='public'}
+        games=[a for a in data['applications'] if a['kind']!='documentation'
+               and repos.get(a['repositoryId'],{}).get('fullName','').lower()=='kinoko34077/gabor-pattern-puzzle']
+        assert len(games)==1, 'ambiguous/missing puzzle'
+        assert games[0]['canonicalUrl'].startswith(PAGES+'/gabor-pattern-puzzle/')
+        assert generated==data['generatedAt'], 'catalog changed during lookup'
+        return generated, {'gesture':apps['gesture'],'gabor':games[0],'standby':apps['standby']}
+    finally:
+        ctx.close()
+
+
+def gesture_input(target):
+    expect(target.locator('#rust-status')).to_have_text('Rust稼働中',timeout=20000)
+    target.locator('#mode-test').click()
+    out=target.locator('#test-output')
+    expect(out).to_have_attribute('data-empty','true')
+    key=target.locator('#board button.key').filter(has=target.get_by_text('あ',exact=True))
+    expect(key).to_have_count(1,timeout=10000)
+    key.click(timeout=8000)
+    expect(out).to_have_text('あ')
+    key.click(timeout=8000)
+    expect(out).to_have_text('ああ')
+    target.locator('#clear-test-output').click()
+    expect(out).to_have_attribute('data-empty','true')
+    return {'tapText':'ああ','clear':True,'rustRuntime':True}
+
+
+def gabor_drag(page,target):
+    canvas=target.locator('#game')
+    expect(canvas).to_be_visible(timeout=20000)
+    target.wait_for_function("""() => {
+      const g=window.__gaborPuzzleDev?.game;
+      return g&&g.viewportSized&&!g.isBusy&&g.phase==='ready'&&g.board.length>0;
+    }""",timeout=20000)
+    # Read the actual generated board and compute a valid swap independently.
+    # No injected game action, board rewrite, randomness control or score update.
+    board=target.evaluate("""() => {
+      const g=window.__gaborPuzzleDev.game;
+      return {board:g.board.map(r=>r.map(c=>c?.kind??0)),tile:g.tile,
+              originX:g.originX,originY:g.originY,width:g.width,height:g.height};
+    }""")
+    cells=board['board']
+    rows,cols=len(cells),len(cells[0])
+    def match(x,y):
+        k=cells[y][x]
+        if not k:return False
+        for dx,dy in ((1,0),(0,1)):
+            count=1
+            for sign in (-1,1):
+                xx,yy=x+sign*dx,y+sign*dy
+                while 0<=xx<cols and 0<=yy<rows and cells[yy][xx]==k:
+                    count+=1;xx+=sign*dx;yy+=sign*dy
+            if count>=3:return True
+        return False
+    move=None
+    for y in range(rows):
+        for x in range(cols):
+            for xx,yy in ((x+1,y),(x,y+1)):
+                if xx>=cols or yy>=rows or cells[y][x]==cells[yy][xx]:continue
+                cells[y][x],cells[yy][xx]=cells[yy][xx],cells[y][x]
+                valid=match(x,y) or match(xx,yy)
+                cells[y][x],cells[yy][xx]=cells[yy][xx],cells[y][x]
+                if valid:
+                    move=((x,y),(xx,yy));break
+            if move:break
+        if move:break
+    assert move, 'no matching swap found in actual board'
+    rect=canvas.bounding_box()
+    assert rect and rect['width']>0 and rect['height']>0
+    def screen(p):
+        x,y=p
+        return (rect['x']+(board['originX']+(x+.5)*board['tile'])*rect['width']/board['width'],
+                rect['y']+(board['originY']+(y+.5)*board['tile'])*rect['height']/board['height'])
+    before=int(target.locator('#score-value').inner_text())
+    time_before=target.locator('#clock').inner_text()
+    x,y=screen(move[0]);xx,yy=screen(move[1])
+    page.mouse.move(x,y);page.mouse.down()
+    page.mouse.move(xx,yy,steps=8);page.mouse.up()
+    target.wait_for_function("(before)=>Number(document.querySelector('#score-value').textContent)>before",arg=before,timeout=20000)
+    result={'scoreBefore':before,'scoreAfter':int(target.locator('#score-value').inner_text()),
+            'timeBefore':time_before,'timeAfter':target.locator('#clock').inner_text(),
+            'actualPointerDrag':True}
+    assert result['scoreAfter']>before
+    return result
+
+
+def standby_copy(page,target):
+    target.locator('html[data-clock-mode="modern"]').wait_for(state='attached',timeout=18000)
+    target.locator('#hour').click(timeout=6000)
+    target.locator('#settings-open').click(timeout=6000)
+    expect(target.locator('#settings-overlay')).to_be_visible()
+    target.locator('#settings-category-system').click()
+    # Synthetic textarea is the only clipboard harness. This is a disposable
+    # CI browser, not the user's clipboard. Do not read/log unknown contents.
+    target.evaluate("""() => {
+       const t=document.createElement('textarea');t.id='hub-test-paste';
+       t.style.cssText='position:fixed;top:0;left:0;width:120px;height:30px;z-index:2147483647';
+       t.value='R4-SYNTHETIC-CLIPBOARD-SENTINEL';document.body.appendChild(t);
+    }""")
+    paste=target.locator('#hub-test-paste')
+    paste.click();paste.press('Control+a');paste.press('Control+c')
+    paste.fill('');paste.press('Control+v')
+    if paste.input_value()!='R4-SYNTHETIC-CLIPBOARD-SENTINEL':
+        paste.evaluate('(el)=>el.remove()')
+        return {'status':'UNVERIFIED','reason':'CI clipboard sentinel paste unavailable'}
+    paste.fill('')
+    target.locator('#settings-copy-url').click(timeout=8000)
+    try:
+        expect(target.locator('#settings-status')).to_contain_text('URLをコピー',timeout=1800)
+    except Exception:pass
+    status=target.locator('#settings-status').inner_text()
+    paste.click();paste.press('Control+v')
+    value=paste.input_value()
+    # Only report whether the expected application's settings URL was copied.
+    valid=False
+    try:
+        u=urlsplit(value)
+        valid=(origin(value)=='https://standby-display.kinotch.workers.dev'
+               and u.path=='/' and bool(u.query))
+    except Exception:pass
+    paste.fill('R4-SYNTHETIC-CLIPBOARD-SENTINEL')
+    paste.press('Control+a');paste.press('Control+c')
+    paste.evaluate('(el)=>el.remove()')
+    return {'actualCopiedSettingsUrl':valid,'appStatus':status,
+            'unchangedSentinel':value=='R4-SYNTHETIC-CLIPBOARD-SENTINEL',
+            'status':'OBSERVED'}
+
+
+def remaining_operation(browser,app,key,mode):
+    ctx=disposable(browser)
+    try:
+        if key=='standby':
+            ctx.route('https://api.kinotch.workers.dev/**',lambda route:route.abort())
+        page=ctx.new_page()
+        if mode=='direct':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
+            target=page
+        else:
+            target=enter_candidate(page,app)
+        if key=='gesture':result=gesture_input(target)
+        elif key=='gabor':result=gabor_drag(page,target)
+        else:result=standby_copy(page,target)
+        return {'url':target.url,'status':'OBSERVED',**result}
+    except Exception as exc:
+        return {'status':'UNVERIFIED','reason':str(exc)[:1200]}
+    finally:
+        ctx.close()
+
+
 def observe(browser, engine):
     assert LIVE_SHELL and PUBLISHED_EXTERNAL
     assets=public_asset_readback(browser)
-    generated, apps=audio_apps(browser)
+    generated,apps=remaining_apps(browser)
     results={}
     for key,app in apps.items():
-        if '--atf-only' in sys.argv[3:] and key!='audio-time-frequency-lab': continue
-        results[key]={mode:audio_operation(browser,app,key,mode) for mode in ('direct','hub')}
-    print('R4_AUDIO_OPERATIONS '+json.dumps({
-        'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticAudio':True,
-        'frameOverride':False,'results':results},ensure_ascii=False))
+        results[key]={mode:remaining_operation(browser,app,key,mode) for mode in ('direct','hub')}
+    print('R4_INPUT_GAME_COPY '+json.dumps({'engine':engine,'browser':browser.version,
+        'catalogGeneratedAt':generated,'publishedAssets':assets,'serviceWorkers':'blocked',
+        'frameOverride':False,'syntheticClipboard':True,'results':results},ensure_ascii=False))
     if any(v['status']=='UNVERIFIED' for modes in results.values() for v in modes.values()):
         raise SystemExit(2)
 
