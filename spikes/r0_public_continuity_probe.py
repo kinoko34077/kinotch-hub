@@ -22,7 +22,7 @@ def origin(url):
 
 def disposable(browser):
     context = browser.new_context(viewport={'width':390,'height':844},
-                                  service_workers='block')
+                                  service_workers='block',accept_downloads=True)
     context.route('**/*', lambda route: route.continue_()
                   if route.request.method in ('GET','HEAD','OPTIONS')
                   else route.abort())
@@ -65,7 +65,7 @@ def vals(state):
     return tuple(state[k].get('value') for k in ('local','idb'))
 
 
-def enter(page, app):
+def enter(page, app, sandbox='allow-scripts allow-same-origin allow-downloads'):
     url = app['canonicalUrl']
     page.goto(HUB,wait_until='domcontentloaded',timeout=20000)
     assert page.url==HUB, page.url
@@ -76,15 +76,17 @@ def enter(page, app):
     old.wait_for(state='attached',timeout=10000)
     assert old.get_attribute('sandbox')=='allow-scripts'
     assert old.get_attribute('src')==url
-    page.evaluate("""() => {
+    if sandbox is None:
+        assert origin(url)==PAGES and app['canonicalUrl']==PAGES+'/gesture-ime/'
+    page.evaluate("""sandbox => {
       const old=document.querySelector('#surface iframe');
       const f=document.createElement('iframe');
       f.title=old.title;
-      f.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads');
+      if(sandbox!==null) f.setAttribute('sandbox',sandbox);
       f.referrerPolicy=old.referrerPolicy;
       f.src=old.src;
       old.replaceWith(f);
-    }""")
+    }""", sandbox)
     handle=page.locator('#surface iframe').element_handle(timeout=10000)
     frame=handle.content_frame()
     assert frame is not None
@@ -181,12 +183,31 @@ def gesture_operation(browser, app):
             return any(contains_value(v,name) for v in value)
         return isinstance(value,str) and value==name
 
+
+    def download_check(page, target, name):
+        try:
+            with page.expect_download(timeout=10000) as event:
+                target.locator('#export-profile').click()
+            download=event.value
+            try:
+                with open(download.path(),encoding='utf-8') as stream:
+                    data=json.load(stream)
+                assert contains_value(data,name), 'export missing edited profile name'
+                return {'status':'PASS','url':page.url}
+            finally:
+                download.delete()
+        except Exception as exc:
+            return {'status':'UNVERIFIED','reason':type(exc).__name__+': '+str(exc)[:350],
+                    'topUrl':page.url,'targetUrl':target.url}
+
     try:
         direct = context.new_page()
         direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
         ready(direct)
         rename_save(direct,direct_name)
         steps['directSave']=True
+        direct_export=download_check(direct,direct,direct_name)
+        result['directExportControl']=direct_export
         direct.close()
 
         hub=context.new_page()
@@ -196,20 +217,9 @@ def gesture_operation(browser, app):
         steps['directToEmbeddedAppRestore']=True
         rename_save(frame,embedded_name)
         steps['embeddedSave']=True
-        try:
-            with hub.expect_download(timeout=10000) as event:
-                frame.locator('#export-profile').click()
-            download=event.value
-            try:
-                with open(download.path(),encoding='utf-8') as stream:
-                    data=json.load(stream)
-                assert contains_value(data,embedded_name), 'export missing edited profile name'
-                steps['embeddedJsonExport']=True
-            finally:
-                download.delete()
-        except Exception as exc:
-            steps['embeddedJsonExport']=False
-            result['downloadError']=type(exc).__name__+': '+str(exc)[:350]
+        embedded_export=download_check(hub,frame,embedded_name)
+        result['candidateExport']=embedded_export
+        steps['embeddedJsonExport']=embedded_export['status']=='PASS'
 
         frame=enter(hub,app)
         ready(frame)
@@ -222,6 +232,15 @@ def gesture_operation(browser, app):
         expect(direct.locator('#profile-title')).to_have_value(embedded_name)
         steps['embeddedToDirectAppRestore']=True
         result['status']='PASS' if all(steps.values()) else 'FAIL'
+        if not steps['embeddedJsonExport']:
+            direct.close()
+            # Diagnostic only: an owned same-origin app without sandbox in a
+            # disposable browser. Never a production policy or deployment.
+            hub=context.new_page()
+            frame=enter(hub,app,sandbox=None)
+            ready(frame)
+            expect(frame.locator('#profile-title')).to_have_value(embedded_name)
+            result['unsandboxedSameOriginControl']=download_check(hub,frame,embedded_name)
     except AssertionError as exc:
         result['status']='FAIL'
         result['reason']=str(exc)[:500]
