@@ -339,7 +339,11 @@ try:
           const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
           const items=CatalogRuntime.admit(raw).items;
           const app=items.find(a=>a.id==='repo:99:main');
-          return CatalogRuntime.launchSandbox(app,location.origin)==='allow-scripts allow-same-origin allow-downloads'
+          const external=items.find(a=>a.alias==='clock');
+          return CatalogRuntime.launchSandbox(external,location.origin)==='allow-scripts allow-same-origin'
+            && CatalogRuntime.launchSandbox({...external},location.origin)==='allow-scripts'
+            && CatalogRuntime.launchSandbox(external,'https://other.example')==='allow-scripts'
+            && CatalogRuntime.launchSandbox(app,location.origin)==='allow-scripts allow-same-origin allow-downloads'
             && CatalogRuntime.launchSandbox({...app},location.origin)==='allow-scripts'
             && CatalogRuntime.launchSandbox(app,'https://other.example')==='allow-scripts'
             && CatalogRuntime.launchSandbox(CatalogRuntime.fixture,location.origin)==='allow-scripts';
@@ -357,19 +361,19 @@ try:
         download.delete()
         go_home(page)
         page.locator('[data-alias=clock]').click()
-        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin')
         frame=page.frame_locator('iframe')
         frame.locator('#save').click()
-        assert json.loads(frame.locator('#result').inner_text())=={'storage':False,'parentAccess':False}
-        # The frame-source change must not grant downloads to opaque apps.
+        assert json.loads(frame.locator('#result').inner_text())=={'storage':True,'parentAccess':False}
+        # Normal external origin must not grant downloads or parent DOM access.
         try:
             with page.expect_download(timeout=2000):
                 frame.locator('#export').click(timeout=1000)
         except PlaywrightTimeoutError as exc:
             assert 'download' in str(exc), str(exc)
         else:
-            raise AssertionError('opaque external app unexpectedly downloaded a file')
-        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
+            raise AssertionError('external app unexpectedly downloaded a file')
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin')
         go_home(page)
         page.locator('[data-app-id=probe]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
