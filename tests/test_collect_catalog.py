@@ -250,6 +250,13 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(c.ProbeUnavailable):c.get_api_page(c.repository_path(1))
                 self.assertEqual(opener.open.call_count,1)
 
+    def test_read_previous_public_snapshot(self):
+        data=c.collect([],one_page([repo()]),app_get(c.PAGES+'/example/'),NOW)
+        url=c.PAGES+'/kinotch-hub/catalog.json'
+        with patch.object(c,'request',return_value=(json.dumps(data).encode(),'application/json','',url)) as request:
+            self.assertEqual(c.read_previous(),data)
+            request.assert_called_once_with(url,'application/json')
+
     def test_redirected_relative_metadata(self):
         base=c.PAGES+'/example/'
         def get(url,kind):

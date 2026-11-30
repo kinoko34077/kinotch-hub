@@ -525,7 +525,7 @@ def read_previous():
     result = request(PAGES + '/kinotch-hub/catalog.json', 'application/json')
     if result is None:
         return None
-    body, media_type, _ = result
+    body, media_type, _, _ = result
     if media_type != 'application/json':
         raise CatalogError('INVALID_PREVIOUS_MEDIA_TYPE')
     try:
