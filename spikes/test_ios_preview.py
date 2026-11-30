@@ -5,7 +5,7 @@ import http.server
 import json
 import pathlib
 import threading
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeoutError
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
@@ -331,6 +331,10 @@ try:
         page.route('https://**/*',prod_route)
         page.goto(prod+'#fixture')
         expect(page.locator('#apps button')).to_have_count(6)
+        policy=page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute('content')
+        directives={part.strip().split()[0]:part.strip().split()[1:] for part in policy.split(';') if part.strip()}
+        assert directives['frame-src']==["'self'",'https://kinoko34077.github.io','https://standby-display.kinotch.workers.dev','blob:']
+        assert directives['script-src']==["'self'"] and directives['object-src']==["'none'"]
         assert page.evaluate("""() => {
           const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
           const items=CatalogRuntime.admit(raw).items;
@@ -357,6 +361,15 @@ try:
         frame=page.frame_locator('iframe')
         frame.locator('#save').click()
         assert json.loads(frame.locator('#result').inner_text())=={'storage':False,'parentAccess':False}
+        # The frame-source change must not grant downloads to opaque apps.
+        try:
+            with page.expect_download(timeout=2000):
+                frame.locator('#export').click(timeout=1000)
+        except PlaywrightTimeoutError as exc:
+            assert 'download' in str(exc), str(exc)
+        else:
+            raise AssertionError('opaque external app unexpectedly downloaded a file')
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
         go_home(page)
         page.locator('[data-app-id=probe]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
