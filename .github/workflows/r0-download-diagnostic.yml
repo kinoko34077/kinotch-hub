@@ -1,0 +1,25 @@
+name: R0 WebKit download diagnosis
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'spikes/r0_download_diagnostic.py'
+      - '.github/workflows/r0-download-diagnostic.yml'
+permissions: {}
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'playwright==1.65.2'
+      - run: python -m playwright install --with-deps webkit
+      - run: python spikes/r0_download_diagnostic.py
