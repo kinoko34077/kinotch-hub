@@ -250,6 +250,19 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(c.ProbeUnavailable):c.get_api_page(c.repository_path(1))
                 self.assertEqual(opener.open.call_count,1)
 
+    def test_redirected_relative_metadata(self):
+        base=c.PAGES+'/example/'
+        def get(url,kind):
+            if url==base and kind=='html':
+                return c.ProbePayload(b'<link rel="manifest" href="app.json"><link rel="icon" href="icon.svg">',base+'nested/index.html')
+            if url==base+'nested/app.json' and kind=='manifest':
+                return c.ProbePayload(b'{"name":"App","start_url":"./","icons":[{"src":"icon.svg"}]}',base+'assets/app.json')
+            if url==base+'assets/icon.svg' and kind=='image':return b'<svg/>'
+            raise AssertionError((url,kind))
+        data=c.collect([],one_page([repo()]),get,NOW)
+        self.assertEqual(data['applications'][0]['canonicalUrl'],base)
+        self.assertEqual(data['applications'][0]['iconUrl'],base+'assets/icon.svg')
+
     def test_semantic_validation_and_atomic_write(self):
         base=c.PAGES+'/example/'
         valid=c.collect([],one_page([repo()]),app_get(base),NOW)
