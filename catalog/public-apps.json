@@ -98,5 +98,53 @@
     "kind": "application",
     "target": "pages",
     "path": ""
+  },
+  {
+    "repositoryId": "1405520378",
+    "key": "main",
+    "title": "Algoram（試作版）",
+    "kind": "preview",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1392627463",
+    "key": "main",
+    "title": "日本語表記変換",
+    "kind": "application",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "975853121",
+    "key": "main",
+    "title": "LINE風トーク作成",
+    "kind": "application",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1473695609",
+    "key": "main",
+    "title": "Reverb Time Remapping B",
+    "kind": "preview",
+    "target": "pages",
+    "path": "app-b/"
+  },
+  {
+    "repositoryId": "1423882530",
+    "key": "main",
+    "title": "Site Kit Vanilla JS（デモ）",
+    "kind": "demo",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1423882530",
+    "key": "react-demo",
+    "title": "Site Kit React（デモ）",
+    "kind": "demo",
+    "target": "pages",
+    "path": "react.html"
   }
 ]
