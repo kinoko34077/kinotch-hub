@@ -105,12 +105,25 @@ def probe(browser, label, app, engine='chromium'):
         assert origin(page.url)==origin(url), page.url
         seed=snapshot(page,'direct')
         assert vals(seed)==('direct','direct'), seed
-        frame=enter(page,app)
+        seed_url = page.url
+        page.close()
+        # Do not navigate away from an application while its startup fallback
+        # can still schedule a competing top-level navigation (Standby).
+        # Keep the browser context, but use a distinct Hub tab.
+        hub = context.new_page()
+        hub.set_default_timeout(12000)
+        frame=enter(hub,app)
         before=snapshot(frame)
+        frame_url = frame.url
         written=snapshot(frame,'embedded')
-        reopened=snapshot(enter(page,app))
+        frame=enter(hub,app)
+        reopened=snapshot(frame)
+        reopened_url=frame.url
+        hub.close()
+        page=context.new_page()
         page.goto(url,wait_until='domcontentloaded',timeout=20000)
         after=snapshot(page)
+        after_url=page.url
         same=origin(url)==PAGES
         passed=(
             vals(before)==(('direct','direct') if same else (None,None))
@@ -128,6 +141,8 @@ def probe(browser, label, app, engine='chromium'):
                 'matchesChromiumHypothesis':passed,
                 'storageUsable':storage_usable,'embeddedPersistent':embedded_persistent,
                 'directToEmbedded':direct_to_embedded,'embeddedToDirect':embedded_to_direct,
+                'observedUrls':{'directSeed':seed_url,'embedded':frame_url,
+                                'embeddedReopened':reopened_url,'directAfter':after_url},
                 'seed':seed,'before':before,'written':written,
                 'reopened':reopened,'after':after}
     finally:
