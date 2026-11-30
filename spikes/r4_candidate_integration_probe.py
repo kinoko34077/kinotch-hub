@@ -116,25 +116,78 @@ def public_asset_readback(browser):
         context.close()
 
 
-def observe(browser, engine):
-    assets=public_asset_readback(browser) if LIVE_SHELL else None
-    generated, apps=app_candidates(browser)
-    results={}
-    if 'gesture' in apps:
-        results['gesture']=gesture_operation(browser,apps['gesture'],
-                    context_factory=candidate_context,enter_app=enter_candidate,diagnostic=False,context_events=True)
-    else:
-        results['gesture']={'status':'UNVERIFIED','reason':'catalog entry absent'}
+def observe_standby(browser, app, mode):
+    # Three independent disposable profiles; no accounts, permissions or
+    # application response overrides. Candidate flags are test-only.
+    ctx=disposable(browser)
     try:
-        results['external']=external_control(browser,apps['standby'])
-    except Exception as exc:
-        results['external']={'status':'UNVERIFIED','reason':str(exc)[:500]}
-    print('R4_CANDIDATE_INTEGRATION '+json.dumps({
-        'engine':engine,'browser':browser.version,'candidateHead':'1b694c7ca00c927fd94ad43d1b3cf7fbeb55764f',
-        'catalogGeneratedAt':generated,'shell':'live public response' if LIVE_SHELL else 'exact-head static response override','publishedAssets':assets,
-        'serviceWorkers':'blocked','frameSrcBlobControl':BLOB_FRAME_CONTROL,'results':results},ensure_ascii=False))
-    if any(r['status']!='PASS' for r in results.values()):
+        page=ctx.new_page()
+        messages=[]
+        page.on('console',lambda m: messages.append(m.text[:500]) if m.type=='error' else None)
+        page.on('pageerror',lambda e: messages.append(str(e)[:500]))
+        if mode=='direct':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+            target=page
+        else:
+            target=enter_candidate(page,app)
+            if mode=='normal-origin-control':
+                # Only the exact catalog-confirmed external application.
+                assert app['canonicalUrl']=='https://standby-display.kinotch.workers.dev/'
+                page.evaluate("""url => {
+                  const old=document.querySelector('#surface iframe');
+                  const frame=document.createElement('iframe');
+                  frame.title=old.title;frame.referrerPolicy=old.referrerPolicy;
+                  frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+                  frame.src=url;old.replaceWith(frame);
+                }""",app['canonicalUrl'])
+                handle=page.locator('#surface iframe').element_handle()
+                target=handle.content_frame()
+                assert target is not None
+                target.wait_for_url(lambda u: origin(u)==origin(app['canonicalUrl']),wait_until='domcontentloaded',timeout=20000)
+        # Wait for actual boot completion or legacy fallback, not iframe load.
+        # The application's own fallback deadline is 15 seconds.
+        try:
+            target.locator('html[data-clock-mode="modern"]').wait_for(state='attached',timeout=18000)
+        except Exception:
+            pass
+        state=target.evaluate("""() => {
+          const out={mode:document.documentElement.dataset.clockMode||null,
+                     origin:self.origin,path:location.pathname,
+                     moduleParsed:window.StandbyBoot?.moduleParsed??null,
+                     parentAccess:false,storageError:null};
+          try{out.parentAccess=parent!==self&&!!parent.document.body}catch{}
+          try{localStorage.getItem('r0-readonly')}catch(e){out.storageError=e.name}
+          return out;
+        }""")
+        state['legacy']=state['path'].startswith('/legacy/')
+        state['topUrl']=page.url
+        state['errors']=messages[:12]
+        if mode!='direct':
+            assert page.url==HUB
+            assert not state['parentAccess']
+        return state
+    finally:
+        ctx.close()
+
+
+def observe(browser, engine):
+    assert LIVE_SHELL
+    assets=public_asset_readback(browser)
+    generated, apps=app_candidates(browser)
+    app=apps['standby']
+    results={}
+    for mode in ('direct','actual-hub','normal-origin-control'):
+        try:
+            results[mode]=observe_standby(browser,app,mode)
+        except Exception as exc:
+            results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
+    print('R4_STANDBY_DIAG '+json.dumps({
+        'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
+        'publishedAssets':assets,'serviceWorkers':'blocked',
+        'results':results},ensure_ascii=False))
+    if any(x.get('status')=='UNVERIFIED' for x in results.values()):
         raise SystemExit(2)
+    # Observation only: modern/legacy difference is not a test harness error.
 
 
 def main():
