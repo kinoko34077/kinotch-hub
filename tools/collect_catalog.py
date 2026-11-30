@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import tempfile
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit, unquote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from devflow_mapped_read import MappedReadError
@@ -28,7 +28,6 @@ MAX_BODY = 2 * 1024 * 1024
 TTL = timedelta(days=3)
 REPO = re.compile(r'[A-Za-z0-9._-]+\Z')
 KEY = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
-SAFE_PATH = re.compile(r'/[A-Za-z0-9._/-]*\Z')
 
 
 class CatalogError(ValueError):
@@ -83,7 +82,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request(url, accept, *, missing_codes=(404, 410), api_auth=False):
+def request(url, accept, *, missing_codes=(404, 410), api_auth=False, redirect_scope=None):
     # Only callers with fixed API paths or validated publication URLs enter.
     headers = {'User-Agent': 'kinotch-hub-public-catalog', 'Accept': accept}
     if api_auth:
@@ -92,24 +91,37 @@ def request(url, accept, *, missing_codes=(404, 410), api_auth=False):
         token = os.environ.get('GITHUB_TOKEN')
         if token:
             headers['Authorization'] = 'Bearer ' + token
-    try:
-        with build_opener(NoRedirect()).open(
-            Request(url, headers=headers), timeout=12
-        ) as response:
-            if response.status != 200:
-                raise ProbeUnavailable('UNEXPECTED_HTTP_STATUS')
-            body = response.read(MAX_BODY + 1)
-            if len(body) > MAX_BODY:
-                raise ProbeUnavailable('RESPONSE_LIMIT')
-            return body, response.headers.get_content_type(), response.headers.get('Link', '')
-    except HTTPError as error:
-        if error.code in missing_codes:
+    # API credentials are never used on redirectable publication probes.
+    if redirect_scope is not None and (api_auth or safe_url(url, redirect_scope) != url):
+        raise CatalogError('INVALID_REDIRECT_SCOPE')
+    for hop in range(6):
+        # Fragments are launch state, not HTTP request data.
+        fetch_url = urlsplit(url)._replace(fragment='').geturl()
+        try:
+            with build_opener(NoRedirect()).open(
+                Request(fetch_url, headers=headers), timeout=12
+            ) as response:
+                if response.status != 200:
+                    raise ProbeUnavailable('UNEXPECTED_HTTP_STATUS')
+                body = response.read(MAX_BODY + 1)
+                if len(body) > MAX_BODY:
+                    raise ProbeUnavailable('RESPONSE_LIMIT')
+                return body, response.headers.get_content_type(), response.headers.get('Link', ''), fetch_url
+        except HTTPError as error:
+            status = error.code
+            location = error.headers.get('Location') if error.headers else None
             error.close()
-            return None
-        error.close()
-        raise ProbeUnavailable('UPSTREAM_HTTP_' + str(error.code)) from None
-    except (URLError, TimeoutError, OSError):
-        raise ProbeUnavailable('UPSTREAM_TRANSPORT_FAILURE') from None
+            if status in (301, 302, 303, 307, 308) and redirect_scope is not None:
+                target = safe_url(location, redirect_scope, relative_to=url)
+                if not target or hop == 5 or target == url:
+                    raise ProbeUnavailable('REDIRECT_OUTSIDE_SCOPE_OR_LIMIT') from None
+                url = target
+                continue
+            if status in missing_codes:
+                return None
+            raise ProbeUnavailable('UPSTREAM_HTTP_' + str(status)) from None
+        except (URLError, TimeoutError, OSError):
+            raise ProbeUnavailable('UPSTREAM_TRANSPORT_FAILURE') from None
 
 
 def get_api_page(path):
@@ -118,7 +130,7 @@ def get_api_page(path):
     result = request(API + path, 'application/vnd.github+json', api_auth=True)
     if result is None:
         raise CatalogError('PUBLIC_LIST_UNAVAILABLE')
-    body, _, link = result
+    body, _, link, _ = result
     try:
         return json.loads(body), link
     except (ValueError, UnicodeError):
@@ -164,37 +176,76 @@ def normalize_repositories(rows, observed):
 
 
 def safe_url(value, base, relative_to=None):
-    """Restrict network and output URLs to the exact approved origin/path prefix.
-    No query, fragment, credentials, escaped path, or redirect traversal.
-    """
-    if not isinstance(value, str) or not value or len(value) > 1024 or re.search(r'[\s\\%]', value):
+    """Public launch/asset URL within a previously established HTTPS scope."""
+    if (not isinstance(value, str) or not value or len(value) > 1024
+            or not re.fullmatch(r"[A-Za-z0-9._~!$&()*+,;=:@/?#%\-]+", value)
+            or re.search(r'%(?![0-9A-Fa-f]{2})', value)):
         return None
     try:
+        # Check encoded segments BEFORE urljoin/URL normalization.
+        raw_path = urlsplit(value).path
+        if any('%' in s and (unquote(s, errors='strict') in ('.', '..')
+                or re.search(r'[/\\%?#\x00-\x1f\x7f]', unquote(s, errors='strict')))
+                for s in raw_path.split('/')):
+            return None
         target = urljoin(relative_to or base, value)
         p, b = urlsplit(target), urlsplit(base)
-        if (p.scheme != 'https' or p.netloc != b.netloc or p.query or p.fragment
-                or not SAFE_PATH.fullmatch(p.path) or '//' in p.path
-                or any(x in ('.', '..') for x in p.path.split('/'))
-                or not p.path.startswith(b.path)):
+        if (len(target)>1024 or p.scheme != 'https' or p.netloc != b.netloc
+                or not p.path.startswith(b.path) or '//' in p.path
+                or not re.fullmatch(r'/[A-Za-z0-9._~/%-]*', p.path)
+                or any(s in ('.','..') for s in p.path.split('/'))):
             return None
-    except ValueError:
+        for part in (p.query, p.fragment):
+            decoded = unquote(part, errors='strict')
+            if re.search(r'[\x00-\x1f\x7f\\%]', decoded):
+                return None
+            # The input is public evidence, not an arbitrary user-entered URL.
+            # Exclude recognizable credentials/signed links even in public metadata.
+            for name in re.findall(r'(?:^|[?&#;])([^=&?#;]+)=', decoded):
+                key = re.sub(r'[^a-z0-9]', '', name.lower())
+                if (key in ('token','accesstoken','refreshtoken','idtoken','apikey','key','auth',
+                            'authorization','password','passwd','secret','credential','signature','sig','code')
+                        or key.startswith(('xamz','xgoog'))):
+                    return None
+    except (ValueError, UnicodeError):
         return None
     return target
 
 
+def probe_scope(url):
+    """Derive fetch scope only from already configured public destinations."""
+    p = urlsplit(url)
+    if p.scheme == 'https' and p.netloc == urlsplit(PAGES).netloc:
+        name = p.path.split('/')[1] if p.path.startswith('/') else ''
+        if REPO.fullmatch(name) and name not in ('.','..'):
+            return PAGES+'/'+name+'/'
+    for base in EXTERNAL_URLS:
+        if safe_url(url, base) == url:
+            return base
+    raise CatalogError('UNAPPROVED_FETCH_SCOPE')
+
+
+class ProbePayload(bytes):
+    """Body plus effective public URL for resolving relative metadata after redirect."""
+    def __new__(cls, body, url):
+        instance = super().__new__(cls, body)
+        instance.url = url
+        return instance
+
+
 def probe(url, kind):
     result = request(url, {'html': 'text/html', 'manifest': 'application/manifest+json, application/json',
-                           'image': 'image/*'}[kind], missing_codes=(410,))
+                           'image': 'image/*'}[kind], missing_codes=(410,), redirect_scope=probe_scope(url))
     if result is None:
         return None
-    body, media_type, _ = result
+    body, media_type, _, final_url = result
     if kind == 'html' and media_type not in ('text/html', 'application/xhtml+xml'):
         raise ProbeUnavailable('UNEXPECTED_HTML_MEDIA_TYPE')
     if kind == 'manifest' and media_type not in ('application/manifest+json', 'application/json'):
         return None
     if kind == 'image' and media_type not in ('image/png', 'image/svg+xml', 'image/jpeg', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon'):
         return None
-    return body
+    return ProbePayload(body, final_url)
 
 
 class PublicationMetadata(HTMLParser):
@@ -249,7 +300,8 @@ def html_icon(base, metadata, get, page_url=None):
 def manifest_app(base, html, get):
     """Positive publication metadata; installability/display mode is not an app condition."""
     metadata = html_metadata(html)
-    link = safe_url(metadata.href, base)
+    page_url = getattr(html, 'url', base)
+    link = safe_url(metadata.href, base, relative_to=page_url)
     title = title_text(metadata.app_name)
     icons = []
     if link:
@@ -265,6 +317,7 @@ def manifest_app(base, html, get):
             manifest = None
         if isinstance(manifest, dict):
             manifest_title = title_text(manifest.get('short_name')) or title_text(manifest.get('name'))
+            link = getattr(raw, 'url', link)
             start = safe_url(manifest.get('start_url'), base, relative_to=link)
             if manifest_title and start:
                 title = manifest_title
@@ -281,7 +334,7 @@ def manifest_app(base, html, get):
                 app['iconUrl'] = url
                 break
     if 'iconUrl' not in app:
-        icon = html_icon(base, metadata, get)
+        icon = html_icon(base, metadata, get, page_url=page_url)
         if icon:
             app['iconUrl'] = icon
     return app
@@ -318,7 +371,7 @@ def curated_app(definition, base, url, get):
         if icon_available(icon, get):
             app['iconUrl'] = icon
     if 'iconUrl' not in app:
-        icon = html_icon(base, html_metadata(html), get, page_url=url)
+        icon = html_icon(base, html_metadata(html), get, page_url=getattr(html, 'url', url))
         if icon:
             app['iconUrl'] = icon
     return app
@@ -472,7 +525,7 @@ def read_previous():
     result = request(PAGES + '/kinotch-hub/catalog.json', 'application/json')
     if result is None:
         return None
-    body, media_type, _ = result
+    body, media_type, _, _ = result
     if media_type != 'application/json':
         raise CatalogError('INVALID_PREVIOUS_MEDIA_TYPE')
     try:

@@ -22,8 +22,28 @@ const CatalogRuntime=(()=>{
     const ms=Date.parse(value);if(!Number.isFinite(ms)||new Date(ms).toISOString().replace('.000Z','Z')!==value)throw Error('invalid time');return ms;
   }
   function scoped(value,base){
-    if(typeof value!=='string'||!/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._/-]*$/.test(value)||value.length>1024)return false;
-    try{const u=new URL(value),b=new URL(base);return u.href===value&&u.origin===b.origin&&u.pathname.startsWith(b.pathname)&&!u.pathname.includes('//')&&!u.pathname.split('/').some(s=>s==='.'||s==='..');}catch{return false;}
+    if(typeof value!=='string'||!value||value.length>1024||!/^[A-Za-z0-9._~!$&()*+,;=:@/?#%\-]+$/.test(value)||/%(?![0-9A-Fa-f]{2})/.test(value))return false;
+    try{
+      const rawPath=value.split(/[?#]/,1)[0].replace(/^https:\/\/[^/]+/,'');
+      for(const s of rawPath.split('/')){
+        if(!s.includes('%'))continue;
+        const d=decodeURIComponent(s);
+        if(d==='.'||d==='..'||/[/\\%?#\x00-\x1f\x7f]/.test(d))return false;
+      }
+      const u=new URL(value),b=new URL(base);
+      if(u.href!==value||u.protocol!=='https:'||u.origin!==b.origin||u.username||u.password||
+         !u.pathname.startsWith(b.pathname)||u.pathname.includes('//')||
+         !/^\/[A-Za-z0-9._~/%-]*$/.test(u.pathname)||u.pathname.split('/').some(s=>s==='.'||s==='..'))return false;
+      for(const part of [u.search.slice(1),u.hash.slice(1)]){
+        const decoded=decodeURIComponent(part);
+        if(/[\x00-\x1f\x7f\\%]/.test(decoded))return false;
+        for(const m of decoded.matchAll(/(?:^|[?&#;])([^=&?#;]+)=/g)){
+          const key=m[1].toLowerCase().replace(/[^a-z0-9]/g,'');
+          if(['token','accesstoken','refreshtoken','idtoken','apikey','key','auth','authorization','password','passwd','secret','credential','signature','sig','code'].includes(key)||key.startsWith('xamz')||key.startsWith('xgoog'))return false;
+        }
+      }
+      return true;
+    }catch{return false;}
   }
   function admit(data,now=Date.now()){
     if(!data||data.schemaVersion!==1||!Array.isArray(data.repositories)||!Array.isArray(data.applications)||data.repositories.length>1000||data.applications.length>4000)throw Error('invalid catalog');

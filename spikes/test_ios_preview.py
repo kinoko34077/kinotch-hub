@@ -304,7 +304,7 @@ try:
         data=catalog_fixture()
         now=data['generatedAt']
         data['repositories'].append(dict(id='99',fullName='kinoko34077/new-app',visibility='public',archived=False,observedAt=now))
-        data['applications'].append(dict(id='repo:99:main',repositoryId='99',title='New app',kind='application',canonicalUrl='https://kinoko34077.github.io/new-app/',publication=dict(basis='github-pages',observedAt=now)))
+        data['applications'].append(dict(id='repo:99:main',repositoryId='99',title='New app',kind='application',canonicalUrl='https://kinoko34077.github.io/new-app/%E9%9F%B3.html?mode=dark#settings',publication=dict(basis='github-pages',observedAt=now)))
         probe_html="""<!doctype html><button id="save">Save</button><button id="export">Export</button><output id="result"></output><script>
         document.querySelector('#save').onclick=()=>{
           const out={storage:false,parentAccess:false};
@@ -325,12 +325,21 @@ try:
                 if name in ('index.html','app.js','catalog-runtime.js','style.css','fixture.html','manifest.webmanifest','icon.svg'):
                     return route.fulfill(path=str(ROOT/'preview'/name))
                 return route.abort()
-            if url in ('https://kinoko34077.github.io/new-app/','https://standby-display.kinotch.workers.dev/'):
+            if url in ('https://kinoko34077.github.io/new-app/%E9%9F%B3.html?mode=dark','https://standby-display.kinotch.workers.dev/'):
                 return route.fulfill(status=200,body=probe_html,content_type='text/html')
             return route.abort()
         page.route('https://**/*',prod_route)
         page.goto(prod+'#fixture')
         expect(page.locator('#apps button')).to_have_count(6)
+        vectors=json.loads((ROOT/'tests/public-url-cases.json').read_text())
+        assert page.evaluate("""fixture=>{
+          const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
+          return fixture.cases.every(row=>{
+            const copy=structuredClone(raw);
+            copy.applications.find(a=>a.id==='repo:99:main').canonicalUrl=row.url;
+            try{CatalogRuntime.admit(copy);return row.ok}catch{return !row.ok}
+          });
+        }""",vectors), 'shared public URL contract mismatch'
         policy=page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute('content')
         directives={part.strip().split()[0]:part.strip().split()[1:] for part in policy.split(';') if part.strip()}
         assert directives['frame-src']==["'self'",'https://kinoko34077.github.io','https://standby-display.kinotch.workers.dev','blob:']
@@ -354,6 +363,7 @@ try:
             && CatalogRuntime.launchSandbox(CatalogRuntime.fixture,location.origin)==='allow-scripts';
         }""")
         page.locator('[data-app-id="repo:99:main"]').click()
+        expect(page.locator('iframe')).to_have_attribute('src','https://kinoko34077.github.io/new-app/%E9%9F%B3.html?mode=dark#settings')
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin allow-downloads')
         assert page.locator('iframe').get_attribute('allow') is None
         frame=page.frame_locator('iframe')

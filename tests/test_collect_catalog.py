@@ -81,7 +81,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(data['applications'][0]['iconUrl'],base+'favicon.svg')
     def test_url_scope_and_untrusted_manifest(self):
         base=c.PAGES+'/example/'
-        for u in ('https://evil.example/a','../other/','https://kinoko34077.github.io/other/','/example/%2e%2e/','https://user@kinoko34077.github.io/example/','/example/?token=x','/example/#x'):
+        for u in ('https://evil.example/a','../other/','https://kinoko34077.github.io/other/','/example/%2e%2e/','https://user@kinoko34077.github.io/example/','/example/?token=x','/example/#access_token=x'):
             self.assertIsNone(c.safe_url(u,base))
         calls=[]
         def get(url,kind):
@@ -208,6 +208,68 @@ class CatalogTests(unittest.TestCase):
                 self.assertIsNone(opener.open.call_args.args[0].get_header('Authorization'))
                 with self.assertRaises(c.CatalogError):
                     c.request('https://example.com/','application/json',api_auth=True)
+    def test_shared_public_url_contract(self):
+        fixture=json.loads((c.ROOT/'tests/public-url-cases.json').read_text())
+        for row in fixture['cases']:
+            with self.subTest(url=row['url']):
+                self.assertEqual(c.safe_url(row['url'],fixture['base'])==row['url'],row['ok'])
+        definition={'repositoryId':'1','key':'main','title':'App','kind':'application',
+                    'target':'pages','path':'%E9%9F%B3.html?mode=dark#settings'}
+        data=c.collect([definition],one_page([repo()]),lambda *_:b'<html/>',NOW)
+        self.assertEqual(data['applications'][0]['canonicalUrl'],c.PAGES+'/example/'+definition['path'])
+
+    def test_scoped_redirects_never_forward_credentials_or_leave_scope(self):
+        from urllib.error import HTTPError
+        from email.message import Message
+        base=c.PAGES+'/example/'
+        def redirect(target):
+            headers=Message();headers['Location']=target
+            return HTTPError(base,302,'redirect',headers,None)
+        with patch.dict(c.os.environ,{'GITHUB_TOKEN':'fixture-token'}):
+            with patch.object(c,'build_opener') as builder:
+                opener=builder.return_value
+                response=opener.open.return_value.__enter__.return_value
+                response.status=200
+                response.read.return_value=b'<html/>'
+                response.headers.get_content_type.return_value='text/html'
+                response.headers.get.return_value=''
+                opener.open.side_effect=[redirect('next%20page.html?mode=dark#panel'),opener.open.return_value]
+                self.assertEqual(c.probe(base,'html'),b'<html/>')
+                self.assertEqual([x.args[0].full_url for x in opener.open.call_args_list],
+                                 [base,base+'next%20page.html?mode=dark'])
+                self.assertTrue(all(x.args[0].get_header('Authorization') is None for x in opener.open.call_args_list))
+                for target in ('https://127.0.0.1/','https://example.org/','../other/',
+                               '%2e%2e/other','next?token=fixture'):
+                    opener.open.reset_mock();opener.open.side_effect=redirect(target)
+                    with self.assertRaises(c.ProbeUnavailable):c.probe(base,'html')
+                    self.assertEqual(opener.open.call_count,1)
+                opener.open.reset_mock();opener.open.side_effect=[redirect('a'),redirect('b')]*3
+                with self.assertRaises(c.ProbeUnavailable):c.probe(base,'html')
+                self.assertEqual(opener.open.call_count,6)
+                opener.open.reset_mock();opener.open.side_effect=redirect(base+'next')
+                with self.assertRaises(c.ProbeUnavailable):c.get_api_page(c.repository_path(1))
+                self.assertEqual(opener.open.call_count,1)
+
+    def test_read_previous_public_snapshot(self):
+        data=c.collect([],one_page([repo()]),app_get(c.PAGES+'/example/'),NOW)
+        url=c.PAGES+'/kinotch-hub/catalog.json'
+        with patch.object(c,'request',return_value=(json.dumps(data).encode(),'application/json','',url)) as request:
+            self.assertEqual(c.read_previous(),data)
+            request.assert_called_once_with(url,'application/json')
+
+    def test_redirected_relative_metadata(self):
+        base=c.PAGES+'/example/'
+        def get(url,kind):
+            if url==base and kind=='html':
+                return c.ProbePayload(b'<link rel="manifest" href="app.json"><link rel="icon" href="icon.svg">',base+'nested/index.html')
+            if url==base+'nested/app.json' and kind=='manifest':
+                return c.ProbePayload(b'{"name":"App","start_url":"./","icons":[{"src":"icon.svg"}]}',base+'assets/app.json')
+            if url==base+'assets/icon.svg' and kind=='image':return b'<svg/>'
+            raise AssertionError((url,kind))
+        data=c.collect([],one_page([repo()]),get,NOW)
+        self.assertEqual(data['applications'][0]['canonicalUrl'],base)
+        self.assertEqual(data['applications'][0]['iconUrl'],base+'assets/icon.svg')
+
     def test_semantic_validation_and_atomic_write(self):
         base=c.PAGES+'/example/'
         valid=c.collect([],one_page([repo()]),app_get(base),NOW)

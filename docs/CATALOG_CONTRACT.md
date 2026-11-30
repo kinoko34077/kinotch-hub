@@ -1,7 +1,7 @@
 # KiNoTch. Hub — 公開カタログ・状態契約 v1
 
 Owner: #4。上位要件: #1。ロードマップ: #2。
-状態: #1 v2に整合する契約。配信schema v1を互換維持。起動方式の実サイト検証は未完。R0の合成試験は成立したが、実サイト・iOS実機の受入は未完。起動方式の確定と本番公開を意味しない。
+状態: #1 v2に従う契約。配信schema v1互換。R0の方式選択・代表自動実操作は受入済（#3 cursor rev13、#9受入表）。物理iPhone・独立siteの一般化は未受入。
 
 ## 1. 目的と責務
 
@@ -34,16 +34,16 @@ Catalogのapp配列には所有・公開URLの確認を満たすアプリのみ�
 
 1. 公開APIを最小権限で取得し、owner、repository ID、visibility=publicを再確認する。Privateデータの取得を設計前提にしない。ページング完了を観測し、エラーを空集合に変換しない。
 2. Pages有効、明示homepage、公開デプロイ、管理者の公開サイト定義は候補発見の証拠。URL文字列を推測で確定しない。HTTPS・canonical URL・公開所有根拠・到達性を確認する。HTTP成功は機能やiframe互換性とは別。複数候補は同一アプリのaliasか別アプリかを識別する。曖昧な自動分類を確定扱いしない。
-3. repo ID・app ID・canonical URLの重複、owner/visibility、参照整合、URL safety、時刻、allowlistフィールドを検証。表示テキストはtextとして扱い、HTMLを注入しない。資格情報付きURL・署名付き一時URL・非HTTPS・任意ローカルURL・秘密・Private由来情報を配信しない。候補URLのネットワーク検証は公開HTTPS宛のみに限定し、redirect先も再検証。任意外部URLのサーバー側取得を無条件で許可しない。
+3. repo ID・app ID・canonical URLの重複、owner/visibility、参照整合、URL safety、時刻、allowlistフィールドを検証。表示テキストはtextとして扱い、HTMLを注入しない。資格情報付きURL・署名付き一時URL・非HTTPS・任意ローカルURL・秘密・Private由来情報を配信しない。公開URLは既存の確認済みHTTPS origin・repo path scopeを維持し、通常query/fragment・単一UTF-8 percent符号化pathを扱う。資格情報、明示的なtoken/署名パラメータ、制御文字、曖昧な符号化区切り/多重符号化、path越境を拒否する。任意の秘密判別を保証するものではなく、入力は公開根拠または明示済み公開定義に限る。取得ではfragmentを送らず、非認証GETのredirectのみ最大5回、同じ確認済みscope内で毎hop再検証。API認証経路はredirectを追わない。新規外部origin・任意URL取得はこの契約で追加しない。Python/ブラウザは同一正常・負例fixtureで整合確認。
 4. 完全取得・検証に成功したsnapshotだけを公開候補として作成。不完全取得・一時失敗では直前の有効snapshotを保持し、鮮度を表示する。既に公開取り消しを確認した項目を再掲載しない。新しい成功版は古いキャッシュを置換する。鮮度低下のみで利用を禁止しない。既知非公開・削除を除去し、通信復帰で更新する。個別一時障害の旧観測保持は#18で実装済み。
 5. オフライン端末の古い公開済み情報を完全回収できないことは明示的な境界。既に確認した非公開化は端末が受信した時点から表示・起動を止める。新規のPrivate情報を含めないことと過去公開情報の完全消去は同じ保証ではない。
 6. 公開配信には最小限の明示フィールドのみ含める。生のAPI response・debug log・token・ローカルパスは配信しない。有料サービスは前提にしない。R2で自動更新と実行頻度を決定する。
 
-## 4. 起動契約（R0依存部分は候補）
+## 4. 起動契約（R0方式選択済）
 
 起動方式はデータ契約と独立に選べるようにする。Hubがユーザー操作のapp IDを解決する。URLパラメータで任意URLを受けない。公開確認済みアプリは共通方式で内部起動を試行する。個別IDの許可や事前互換性試験を要求しない。技術的な不成立時はホームへ復帰し、既存一覧の操作メニューから明示的外部起動。起動画面の再読込・直リンク常設は要求しない。iframe loadを機能成功と断定しない。自動外部遷移しない。
 
-候補は sandboxed iframe（opaque / 別origin / 信頼済み同一originの区別）、同一origin内のscope遷移、契約を持つ直接統合。R0で検証し最終決定する。同一originは相互DOM・storage等へのアクセス可能性があり、隔離とみなさない。allow-scripts + allow-same-origin の組合せを同一originの安全境界にしない。#25では、admit済みPagesかつHubの実origin一致に限り allow-same-origin と allow-downloads を追加し、WebKitのBlob出力拒否を解消するため生成CSPのframe-srcへblob:を追加した（公開・代表実操作受入済み）。今回の#7変更では、既存publication-networkで明示された管理下外部公開先のadmit済み項目を、同じHub実originに限って allow-scripts allow-same-origin で起動する。外部へのallow-downloadsは付与しない。診断fixture・未収録項目・別originで実行されるHubはallow-scriptsを維持する。外部初期起動時は同一origin policyで親DOMアクセスを拒否するが、後続遷移の完全隔離を保証しない。外部サイトの直接起動と埋込で保存領域が分離される場合もある。新しい外部公開先の追加時は管理・信頼境界を確認する。管理下外部公開先の初期originに限り、利用中の画面スリープ防止を復元するためscreen-wake-lockを委譲する。画面消灯・OSの省電力制御を保証せず、位置情報・カメラ・マイク・クリップボード等の追加委譲は行わない。CSP・利用者の端末権限設定は変更しない。権限は個別に必要最小限。CSP/X-Frame-Optionsの迂回、未信頼の埋込、認証情報の共有を行わない。postMessageを導入する場合は送信元origin・Window・型・状態を検証する専用契約が必要で、初期実装の必須条件ではない。
+R0でsandboxed iframeを採用。管理下Pagesの同一originは保存連続性を優先し、既存管理外部先は通常originのiframe。別site分離は保存partition、scope外遷移はURLバー・復帰要件のため採用しない。同一originは相互DOM・storage等へのアクセス可能性があり、隔離とみなさない。allow-scripts + allow-same-origin の組合せを同一originの安全境界にしない。#25では、admit済みPagesかつHubの実origin一致に限り allow-same-origin と allow-downloads を追加し、WebKitのBlob出力拒否を解消するため生成CSPのframe-srcへblob:を追加した（公開・代表実操作受入済み）。今回の#7変更では、既存publication-networkで明示された管理下外部公開先のadmit済み項目を、同じHub実originに限って allow-scripts allow-same-origin で起動する。外部へのallow-downloadsは付与しない。診断fixture・未収録項目・別originで実行されるHubはallow-scriptsを維持する。外部初期起動時は同一origin policyで親DOMアクセスを拒否するが、後続遷移の完全隔離を保証しない。外部サイトの直接起動と埋込で保存領域が分離される場合もある。新しい外部公開先の追加時は管理・信頼境界を確認する。管理下外部公開先の初期originに限り、利用中の画面スリープ防止を復元するためscreen-wake-lockを委譲する。画面消灯・OSの省電力制御を保証せず、位置情報・カメラ・マイク・クリップボード等の追加委譲は行わない。CSP・利用者の端末権限設定は変更しない。権限は個別に必要最小限。CSP/X-Frame-Optionsの迂回、未信頼の埋込、認証情報の共有を行わない。postMessageを導入する場合は送信元origin・Window・型・状態を検証する専用契約が必要で、初期実装の必須条件ではない。
 
 通常利用ではHubの表示領域を最大化し、復帰・切替の操作点だけを維持する。同一ID・URLのカタログ更新では操作中メニュー・フォーカス・実行中iframeを維持する。active appが消えた、URLが変わったときは自動で新URLを起動せず、旧対象への新規操作を無効化する。状態を保持する場合は音声・メモリ・再生停止などの副作用とアプリの正式な復元契約を確認する。
 
@@ -58,4 +58,4 @@ Catalogのapp配列には所有・公開URLの確認を満たすアプリのみ�
 | HUB-11 | #5/#8/#10 | 無料運用、CI/配信コストと外部依存を確認 |
 | HUB-12 | #9/#10 | 既存URLと独立PWAの動作に影響なし、既存repo改変なし |
 
-R1の方式非依存部分はR0と並行可能。起動方式の選択・権限とR1全体の受入は未完。R6では実機試験、R7では公開前後の実URL検証と初回/新規公開承認を別々に扱う。既存公開先への通常更新はdevflow #760の承認範囲で行う。
+R0方式選択は受入済み。R1の独立site等の一般化は現行収録範囲とは区別する。R6では実機試験、R7では公開前後の実URL検証と初回/新規公開承認を別々に扱う。既存公開先への通常更新はdevflow #760の承認範囲で行う。
