@@ -57,7 +57,10 @@ handle.addEventListener('keydown',e=>{
 
 function loadFrame(app){
   const frame=document.createElement('iframe');
-  frame.title=app.title;frame.setAttribute('sandbox',(typeof CatalogRuntime.launchSandbox==='function'?CatalogRuntime.launchSandbox(app,location.origin):'allow-scripts'));frame.referrerPolicy='no-referrer';frame.src=appUrl(app);
+  frame.title=app.title;frame.setAttribute('sandbox',(typeof CatalogRuntime.launchSandbox==='function'?CatalogRuntime.launchSandbox(app,location.origin):'allow-scripts'));frame.referrerPolicy='no-referrer';
+  const allow=typeof CatalogRuntime.launchAllow==='function'?CatalogRuntime.launchAllow(app,location.origin):'';
+  if(allow)frame.setAttribute('allow',allow);
+  frame.src=appUrl(app);
   surface.replaceChildren(frame);
 }
 function appUrl(app){return new URL(app.url,document.baseURI).href;}

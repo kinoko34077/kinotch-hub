@@ -68,14 +68,23 @@ const CatalogRuntime=(()=>{
     }catch{return old?{...old,source:'cached'}:null;}
     finally{clearTimeout(timer);}
   }
+  function managedExternalOrigin(app,hubOrigin){
+    if(!managedExternal.has(app)||hubOrigin!==PAGES)return '';
+    const origin=new URL(app.url).origin;
+    return origin===PAGES?'':origin;
+  }
   function launchSandbox(app,hubOrigin){
     if(managedPages.has(app)&&hubOrigin===PAGES&&new URL(app.url).origin===PAGES){
       return 'allow-scripts allow-same-origin allow-downloads';
     }
-    if(managedExternal.has(app)&&hubOrigin===PAGES&&new URL(app.url).origin!==PAGES){
+    if(managedExternalOrigin(app,hubOrigin)){
       return 'allow-scripts allow-same-origin';
     }
     return 'allow-scripts';
   }
-  return Object.freeze({fixture,admit,read,key,launchSandbox});
+  function launchAllow(app,hubOrigin){
+    const origin=managedExternalOrigin(app,hubOrigin);
+    return origin?'screen-wake-lock '+origin:'';
+  }
+  return Object.freeze({fixture,admit,read,key,launchSandbox,launchAllow});
 })();
