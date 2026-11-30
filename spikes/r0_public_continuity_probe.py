@@ -7,7 +7,7 @@ The candidate sandbox is applied only in the test browser's DOM.
 import json
 import sys
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from r0_frame_probe import STATE_PROBE, privacy_preserving_chromium
 
 HUB = 'https://kinoko34077.github.io/kinotch-hub/'
@@ -149,6 +149,90 @@ def probe(browser, label, app, engine='chromium'):
         context.close()
 
 
+
+def gesture_operation(browser, app):
+    """Exercise the app's actual validated Profile and actual file export.
+
+    All edits are synthetic and stored only in the disposable browser.
+    No app internals or direct storage API are used for this acceptance check.
+    """
+    context = disposable(browser)
+    result = {'app':'gesture','status':'UNVERIFIED','steps':{}}
+    steps = result['steps']
+    direct_name = 'R0 direct acceptance'
+    embedded_name = 'R0 embedded acceptance'
+
+    def ready(target):
+        expect(target.locator('#rust-status')).to_have_text('Rust稼働中',timeout=20000)
+        target.locator('#mode-edit').click(timeout=10000)
+        expect(target.locator('#profile-title')).to_be_enabled(timeout=10000)
+
+    def rename_save(target, name):
+        target.locator('#profile-title').fill(name)
+        target.locator('#rename-profile').click()
+        expect(target.locator('#profile-name')).to_contain_text(name)
+        target.locator('#save-local').click()
+        expect(target.locator('#save-info')).to_contain_text('ブラウザに保存済',timeout=10000)
+
+    def contains_value(value, name):
+        if isinstance(value,dict):
+            return any(contains_value(v,name) for v in value.values())
+        if isinstance(value,list):
+            return any(contains_value(v,name) for v in value)
+        return isinstance(value,str) and value==name
+
+    try:
+        direct = context.new_page()
+        direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+        ready(direct)
+        rename_save(direct,direct_name)
+        steps['directSave']=True
+        direct.close()
+
+        hub=context.new_page()
+        frame=enter(hub,app)
+        ready(frame)
+        expect(frame.locator('#profile-title')).to_have_value(direct_name)
+        steps['directToEmbeddedAppRestore']=True
+        rename_save(frame,embedded_name)
+        steps['embeddedSave']=True
+        try:
+            with hub.expect_download(timeout=10000) as event:
+                frame.locator('#export-profile').click()
+            download=event.value
+            try:
+                with open(download.path(),encoding='utf-8') as stream:
+                    data=json.load(stream)
+                assert contains_value(data,embedded_name), 'export missing edited profile name'
+                steps['embeddedJsonExport']=True
+            finally:
+                download.delete()
+        except Exception as exc:
+            steps['embeddedJsonExport']=False
+            result['downloadError']=type(exc).__name__+': '+str(exc)[:350]
+
+        frame=enter(hub,app)
+        ready(frame)
+        expect(frame.locator('#profile-title')).to_have_value(embedded_name)
+        steps['embeddedAppRestore']=True
+        hub.close()
+        direct=context.new_page()
+        direct.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=20000)
+        ready(direct)
+        expect(direct.locator('#profile-title')).to_have_value(embedded_name)
+        steps['embeddedToDirectAppRestore']=True
+        result['status']='PASS' if all(steps.values()) else 'FAIL'
+    except AssertionError as exc:
+        result['status']='FAIL'
+        result['reason']=str(exc)[:500]
+    except Exception as exc:
+        result['reason']=type(exc).__name__+': '+str(exc)[:500]
+    finally:
+        context.close()
+    return result
+
+
+
 def observe(browser, engine):
     generated, apps = app_candidates(browser)
     reports = []
@@ -164,10 +248,12 @@ def observe(browser, engine):
     print('R0_PUBLIC_CONTINUITY '+json.dumps(
         {'catalogGeneratedAt':generated,'browser':browser.version,'engine':engine,
          'serviceWorkers':'blocked','reports':reports},ensure_ascii=False))
+    operation=gesture_operation(browser,apps['gesture']) if 'gesture' in apps else {'app':'gesture','status':'UNVERIFIED','reason':'catalog candidate absent'}
+    print('R0_APP_OPERATION '+json.dumps({'engine':engine,'browser':browser.version,'report':operation},ensure_ascii=False))
     # A WebKit observation is not a Chromium acceptance assertion.
     # Do not turn storage denial or partition differences into an execution failure.
     expected = 'PASS' if engine=='chromium' else 'OBSERVED'
-    if any(r['status']!=expected for r in reports):
+    if any(r['status']!=expected for r in reports) or operation['status']!='PASS':
         raise SystemExit(2)
 
 
