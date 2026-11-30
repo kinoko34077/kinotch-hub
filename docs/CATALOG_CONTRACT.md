@@ -43,7 +43,7 @@ Catalogのapp配列には所有・公開URLの確認を満たすアプリのみ�
 
 起動方式はデータ契約と独立に選べるようにする。Hubがユーザー操作のapp IDを解決する。URLパラメータで任意URLを受けない。公開確認済みアプリは共通方式で内部起動を試行する。個別IDの許可や事前互換性試験を要求しない。技術的な不成立時はホームへ復帰し、既存一覧の操作メニューから明示的外部起動。起動画面の再読込・直リンク常設は要求しない。iframe loadを機能成功と断定しない。自動外部遷移しない。
 
-候補は sandboxed iframe（opaque / 別origin / 信頼済み同一originの区別）、同一origin内のscope遷移、契約を持つ直接統合。R0で検証し最終決定する。同一originは相互DOM・storage等へのアクセス可能性があり、隔離とみなさない。allow-scripts + allow-same-origin の組合せを同一originの安全境界にしない。権限は個別に必要最小限。CSP/X-Frame-Optionsの迂回、未信頼の埋込、認証情報の共有を行わない。postMessageを導入する場合は送信元origin・Window・型・状態を検証する専用契約が必要で、初期実装の必須条件ではない。
+候補は sandboxed iframe（opaque / 別origin / 信頼済み同一originの区別）、同一origin内のscope遷移、契約を持つ直接統合。R0で検証し最終決定する。同一originは相互DOM・storage等へのアクセス可能性があり、隔離とみなさない。allow-scripts + allow-same-origin の組合せを同一originの安全境界にしない。#25の公開前候補は、admit済みPagesかつHubの実origin一致に限り allow-same-origin と allow-downloads を追加し、外部・診断fixtureには既存allow-scriptsを維持する。WebKitのBlob出力拒否の対照検証に基づき生成CSPのframe-srcへblob:を追加する候補も含む。このCSPは同一origin限定ではなく、公開前の安全確認・承認対象。後続遷移の完全隔離を保証しない。権限は個別に必要最小限。CSP/X-Frame-Optionsの迂回、未信頼の埋込、認証情報の共有を行わない。postMessageを導入する場合は送信元origin・Window・型・状態を検証する専用契約が必要で、初期実装の必須条件ではない。
 
 通常利用ではHubの表示領域を最大化し、復帰・切替の操作点だけを維持する。同一ID・URLのカタログ更新では操作中メニュー・フォーカス・実行中iframeを維持する。active appが消えた、URLが変わったときは自動で新URLを起動せず、旧対象への新規操作を無効化する。状態を保持する場合は音声・メモリ・再生停止などの副作用とアプリの正式な復元契約を確認する。
 
