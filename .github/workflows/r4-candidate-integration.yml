@@ -1,0 +1,39 @@
+name: R4 candidate integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'spikes/r4_candidate_integration_probe.py'
+      - '.github/workflows/r4-candidate-integration.yml'
+permissions: {}
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 618ecbde47e3314df79218b64b31acc3f276cb1b
+          path: .candidate
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Install pinned browser test package
+        run: python -m pip install 'playwright==1.65.2'
+      - name: Install engine
+        run: python -m playwright install --with-deps ${{ matrix.engine }}
+      - name: Exact candidate head check
+        run: test "$(git -C .candidate rev-parse HEAD)" = 618ecbde47e3314df79218b64b31acc3f276cb1b
+      - name: Observe actual launcher and public app integration
+        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview
