@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 618ecbde47e3314df79218b64b31acc3f276cb1b
+          ref: e23a3cae320d0c07458547742b4c553535cd3cd6
           path: .candidate
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
@@ -34,6 +34,6 @@ jobs:
       - name: Install engine
         run: python -m playwright install --with-deps ${{ matrix.engine }}
       - name: Exact candidate head check
-        run: test "$(git -C .candidate rev-parse HEAD)" = 618ecbde47e3314df79218b64b31acc3f276cb1b
-      - name: Observe frame-src Blob control with actual launcher and public apps
-        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --blob-frame-control
+        run: test "$(git -C .candidate rev-parse HEAD)" = e23a3cae320d0c07458547742b4c553535cd3cd6
+      - name: Verify exact corrected launcher with actual public apps
+        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview
