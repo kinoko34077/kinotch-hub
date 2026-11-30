@@ -375,21 +375,123 @@ def standby_capabilities(browser, app, mode, engine):
         ctx.close()
 
 
+def audio_apps(browser):
+    ctx=disposable(browser)
+    try:
+        response=ctx.request.get(HUB+'catalog.json',timeout=20000)
+        assert response.ok
+        data=response.json()
+        repos={r['id']:r for r in data['repositories'] if r['visibility']=='public'}
+        result={}
+        for app in data['applications']:
+            repo=repos.get(app['repositoryId'])
+            if not repo or app['kind']=='documentation': continue
+            name=repo['fullName'].lower()
+            for key in ('frequency-warp-vst','audio-time-frequency-lab'):
+                if name=='kinoko34077/'+key:
+                    url=app['canonicalUrl']
+                    assert origin(url)==PAGES and url.startswith(PAGES+'/'+key+'/')
+                    if key in result: raise AssertionError('ambiguous app catalog '+key)
+                    result[key]=app
+        assert len(result)==2,result.keys()
+        return data['generatedAt'],result
+    finally:
+        ctx.close()
+
+
+def wav_input():
+    import io,math,struct,wave
+    out=io.BytesIO()
+    with wave.open(out,'wb') as w:
+        w.setnchannels(1);w.setsampwidth(2);w.setframerate(44100)
+        w.writeframes(b''.join(struct.pack('<h',round(5000*math.sin(2*math.pi*440*i/44100)))
+                               for i in range(44100*6)))
+    return {'name':'hub-synthetic-440.wav','mimeType':'audio/wav','buffer':out.getvalue()}
+
+
+def wav_output(download):
+    import array,math,wave
+    try:
+        path=download.path()
+        with wave.open(str(path),'rb') as w:
+            channels,width,rate,frames=w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes()
+            data=w.readframes(frames)
+        assert channels==1 and width==2 and rate>0 and frames>0 and len(data)==frames*channels*width
+        pcm=array.array('h');pcm.frombytes(data)
+        if sys.byteorder!='little': pcm.byteswap()
+        rms=math.sqrt(sum(x*x for x in pcm)/len(pcm))
+        assert math.isfinite(rms) and rms>0
+        return {'filename':download.suggested_filename,'channels':channels,'sampleRate':rate,
+                'frames':frames,'duration':frames/rate,'rmsPCM16':round(rms,3)}
+    finally:
+        download.delete()
+
+
+def audio_operation(browser, app, key, mode):
+    ctx=disposable(browser)
+    result={'status':'UNVERIFIED'}
+    page=ctx.new_page()
+    target=None
+    try:
+        if mode=='direct':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=30000)
+            target=page
+        else:
+            target=enter_candidate(page,app)
+        result['url']=target.url
+        target.locator('#audio-file').set_input_files(wav_input(),timeout=30000)
+        play=target.locator('#play-wet' if key=='frequency-warp-vst' else '#play-main')
+        expect(play).to_be_enabled(timeout=35000)
+        result['loaded']=True
+        play.click(timeout=12000)
+        # Observe actual advancing transport, not just the play button.
+        elapsed=target.locator('#elapsed')
+        initial=elapsed.inner_text()
+        expect(elapsed).not_to_have_text(initial,timeout=25000)
+        result['playback']={'initial':initial,'advanced':elapsed.inner_text(),
+                            'indicator':target.locator('#rt-indicator').inner_text()}
+        if key=='frequency-warp-vst':
+            target.locator('#stop').click(timeout=8000)
+        else:
+            play.click(timeout=8000)
+        summary=target.locator('details.offline-tool > summary')
+        if not target.locator('#render').is_visible():
+            summary.click(timeout=8000)
+        render=target.locator('#render')
+        result['renderEnabled']=render.is_enabled()
+        if result['renderEnabled']:
+            render.click(timeout=10000)
+            export=target.locator('#download')
+            expect(export).to_be_enabled(timeout=90000)
+            with ctx.expect_event('download',timeout=30000) as event:
+                export.click(timeout=15000)
+            result['wav']=wav_output(event.value)
+            result['exportStatus']='PASS'
+        else:
+            result['exportStatus']='DISABLED_BY_APP'
+        result['status']='OBSERVED'
+    except Exception as exc:
+        result['reason']=str(exc)[:900]
+        if target is not None:
+            try: result['appStatus']=target.locator('#status').inner_text(timeout=1000)
+            except Exception: pass
+    finally:
+        ctx.close()
+    return result
+
+
 def observe(browser, engine):
     assert LIVE_SHELL and PUBLISHED_EXTERNAL
     assets=public_asset_readback(browser)
-    generated, apps=app_candidates(browser)
+    generated, apps=audio_apps(browser)
     results={}
-    for mode in ('published-wake',):
-        try:
-            results[mode]=standby_capabilities(browser,apps['standby'],mode,engine)
-        except Exception as exc:
-            results[mode]={'status':'UNVERIFIED','reason':str(exc)[:500]}
-    print('R4_STANDBY_CAPABILITIES '+json.dumps({
+    for key,app in apps.items():
+        results[key]={mode:audio_operation(browser,app,key,mode) for mode in ('direct','hub')}
+    print('R4_AUDIO_OPERATIONS '+json.dumps({
         'engine':engine,'browser':browser.version,'catalogGeneratedAt':generated,
-        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticLocation':True,'permissionOverride':False,'frameOverride':False,
-        'apiResponses':'mocked, no outgoing API transmission','results':results},ensure_ascii=False))
-    if any(x.get('status')=='UNVERIFIED' for x in results.values()):
+        'publishedAssets':assets,'serviceWorkers':'blocked','syntheticAudio':True,
+        'frameOverride':False,'results':results},ensure_ascii=False))
+    if any(v['status']=='UNVERIFIED' for modes in results.values() for v in modes.values()):
         raise SystemExit(2)
 
 
