@@ -17,18 +17,21 @@ document.querySelector('#go').onclick=()=>{
   if(attached)document.body.append(a);
   document.querySelector('#result').textContent=JSON.stringify({clicked:true,attached:a.isConnected,activation:navigator.userActivation?.isActive??null});
   a.click();
-  // No premature Blob revocation: browser context cleanup owns lifetime.
+  const revoke=Number(p.get('revoke')||'-1');
+  if(kind!=='http'&&revoke>=0)setTimeout(()=>URL.revokeObjectURL(url),revoke);
 };
 </script>"""
 
 
-def observe(browser, mode, kind, attached):
+def observe(browser, mode, kind, attached, policy=False, referrer=False, revoke=-1):
     ctx=browser.new_context(accept_downloads=True,service_workers='block')
     downloads=[]
     ctx.on('download',lambda d: downloads.append(d))
     try:
-        query=f'?kind={kind}&attached={int(attached)}'
+        query=f'?kind={kind}&attached={int(attached)}&revoke={revoke}'
         sandbox=' sandbox="allow-scripts allow-same-origin allow-downloads"' if mode=='sandbox' else ''
+        csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\'; img-src \'self\' https://kinoko34077.github.io; frame-src \'self\' https://kinoko34077.github.io https://standby-display.kinotch.workers.dev; object-src \'none\'; base-uri \'none\'; form-action \'none\'">' if policy else ''
+        ref = ' referrerpolicy="no-referrer"' if referrer else ''
         def route(r):
             from urllib.parse import urlsplit
             u=urlsplit(r.request.url)
@@ -37,7 +40,7 @@ def observe(browser, mode, kind, attached):
             if u.path=='/app':
                 return r.fulfill(status=200,content_type='text/html',body=APP)
             if u.path=='/hub':
-                return r.fulfill(status=200,content_type='text/html',body=f'<iframe{sandbox} src="/app{query}"></iframe>')
+                return r.fulfill(status=200,content_type='text/html',body=f'<!doctype html>{csp}<iframe{sandbox}{ref} src="/app{query}"></iframe>')
             if u.path=='/attachment':
                 return r.fulfill(status=200,headers={'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="probe.txt"'},body=PAYLOAD)
             return r.abort()
@@ -54,7 +57,7 @@ def observe(browser, mode, kind, attached):
             d=event.value
         except TimeoutError:
             pass
-        result={'mode':mode,'kind':kind,'attached':attached,'download':False,'click':None,'console':messages[:8]}
+        result={'mode':mode,'kind':kind,'attached':attached,'policy':policy,'referrer':referrer,'revokeMs':revoke,'download':False,'click':None,'console':messages[:8]}
         try: result['click']=json.loads(target.locator('#result').inner_text(timeout=1000))
         except Exception: pass
         if d:
@@ -77,6 +80,8 @@ def main():
         try:
             rows=[observe(browser,m,k,a) for m in ('direct','frame','sandbox')
                   for k,a in (('json',False),('json',True),('binary',True),('http',True))]
+            # Change each policy variable independently, plus the real combination.
+            rows += [observe(browser,'sandbox','json',False,p,r,t) for p,r,t in ((True,False,-1),(False,True,-1),(False,False,1000),(True,True,1000))]
             print('R0_DOWNLOAD_DIAG '+json.dumps({'browser':browser.version,'rows':rows}))
             # All cases must execute; the diagnostic intentionally records
             # behavioral failures as observations, not compatibility acceptance.
