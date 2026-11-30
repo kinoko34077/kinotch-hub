@@ -340,7 +340,12 @@ try:
           const items=CatalogRuntime.admit(raw).items;
           const app=items.find(a=>a.id==='repo:99:main');
           const external=items.find(a=>a.alias==='clock');
-          return CatalogRuntime.launchSandbox(external,location.origin)==='allow-scripts allow-same-origin'
+          return CatalogRuntime.launchAllow(external,location.origin)==='screen-wake-lock https://standby-display.kinotch.workers.dev'
+            && CatalogRuntime.launchAllow({...external},location.origin)===''
+            && CatalogRuntime.launchAllow(external,'https://other.example')===''
+            && CatalogRuntime.launchAllow(app,location.origin)===''
+            && CatalogRuntime.launchAllow(CatalogRuntime.fixture,location.origin)===''
+            && CatalogRuntime.launchSandbox(external,location.origin)==='allow-scripts allow-same-origin'
             && CatalogRuntime.launchSandbox({...external},location.origin)==='allow-scripts'
             && CatalogRuntime.launchSandbox(external,'https://other.example')==='allow-scripts'
             && CatalogRuntime.launchSandbox(app,location.origin)==='allow-scripts allow-same-origin allow-downloads'
@@ -350,6 +355,7 @@ try:
         }""")
         page.locator('[data-app-id="repo:99:main"]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin allow-downloads')
+        assert page.locator('iframe').get_attribute('allow') is None
         frame=page.frame_locator('iframe')
         frame.locator('#save').click()
         assert json.loads(frame.locator('#result').inner_text())=={'storage':True,'parentAccess':True}
@@ -362,9 +368,15 @@ try:
         go_home(page)
         page.locator('[data-alias=clock]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin')
+        expect(page.locator('iframe')).to_have_attribute('allow','screen-wake-lock https://standby-display.kinotch.workers.dev')
         frame=page.frame_locator('iframe')
         frame.locator('#save').click()
         assert json.loads(frame.locator('#result').inner_text())=={'storage':True,'parentAccess':False}
+        assert frame.locator('#result').evaluate("""() => {
+          const p=document.permissionsPolicy||document.featurePolicy;
+          return p.allowsFeature('screen-wake-lock')&&!p.allowsFeature('geolocation')
+            && !p.allowsFeature('camera')&&!p.allowsFeature('microphone')&&!p.allowsFeature('clipboard-read');
+        }""")
         # Normal external origin must not grant downloads or parent DOM access.
         try:
             with page.expect_download(timeout=2000):
@@ -381,13 +393,23 @@ try:
         # Simulate an old cached runtime API with the new app.js. No exception
         # or permission escalation while independently cached assets mix.
         runtime=(ROOT/'preview/catalog-runtime.js').read_text(encoding='utf-8')
-        assert runtime.count('key,launchSandbox}')==1
-        old_api=runtime.replace('key,launchSandbox}','key}')
+        assert runtime.count('key,launchSandbox,launchAllow}')==1
+        old_api=runtime.replace('key,launchSandbox,launchAllow}','key}')
         page.route(prod+'catalog-runtime.js',lambda route:route.fulfill(body=old_api,content_type='application/javascript'))
         page.reload()
         page.locator('[data-app-id="repo:99:main"]').click()
         expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts')
         expect(page.locator('#stage')).to_be_visible()
+        assert page.locator('iframe').get_attribute('allow') is None
+        go_home(page)
+        # Mixed v10 runtime with sandbox selection but no allow delegation.
+        v10_api=runtime.replace('key,launchSandbox,launchAllow}','key,launchSandbox}')
+        page.unroute(prod+'catalog-runtime.js')
+        page.route(prod+'catalog-runtime.js',lambda route:route.fulfill(body=v10_api,content_type='application/javascript'))
+        page.reload()
+        page.locator('[data-alias=clock]').click()
+        expect(page.locator('iframe')).to_have_attribute('sandbox','allow-scripts allow-same-origin')
+        assert page.locator('iframe').get_attribute('allow') is None
         go_home(page)
         ctx.close()
         browser.close()
