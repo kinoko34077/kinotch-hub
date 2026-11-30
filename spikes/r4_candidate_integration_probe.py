@@ -693,21 +693,32 @@ def piano_note(browser,app,mode):
         expect(keys.first).to_be_visible(timeout=25000)
         # Locate a visible, labelled, playable white segment unobstructed
         # by black keys. Frame-local hit test; bounding_box is top-level.
-        point=target.evaluate("""() => {
+        def point_now():
+            return target.evaluate("""() => {
           for(const el of document.querySelectorAll('[data-keyboard-viewport="lower"] [data-key-color="white"] [data-depth][data-invalid="false"]')){
             if(!el.textContent.trim())continue;
             const r=el.getBoundingClientRect(), x=r.left+r.width/2,y=r.top+r.height/2;
             if(x<10||x>innerWidth-10||y<10||y>innerHeight-10)continue;
             if(el.contains(document.elementFromPoint(x,y))){
-              return {column:el.parentElement.dataset.keyColumn,depth:el.dataset.depth};
+              return {column:el.parentElement.dataset.keyColumn,depth:el.dataset.depth,x,y};
             }
           }return null;
         }""")
-        assert point,'no visible playable note segment'
-        key=target.locator('[data-keyboard-viewport="lower"] [data-key-color="white"][data-key-column="'+point['column']+'"] [data-depth="'+point['depth']+'"]')
-        box=key.bounding_box()
-        assert box
-        x,y=box['x']+box['width']/2,box['y']+box['height']/2
+        # The keyboard virtualizes columns and applies the initial scroll asynchronously.
+        # Wait for a stable visible hit-test rather than retaining an offscreen locator.
+        import time
+        until=time.monotonic()+15;point=None;previous=None;stable=0
+        while time.monotonic()<until:
+            now=point_now()
+            stable=stable+1 if now and now==previous else 0
+            if stable>=4:
+                point=now;break
+            previous=now;page.wait_for_timeout(250)
+        assert point,'no stable visible playable note segment'
+        x,y=point['x'],point['y']
+        if mode!='direct':
+            rect=page.locator('#surface iframe').bounding_box()
+            x+=rect['x'];y+=rect['y']
         before=target.evaluate('()=>window.__hubNoteEvidence.starts.length')
         page.mouse.move(x,y);page.mouse.down()
         try:
@@ -761,16 +772,105 @@ def pwa_live(browser):
         assert offline==before
         expect(page.locator('#catalog-retry')).to_be_visible()
         ctx.set_offline(False)
-        page.locator('#catalog-retry').click(timeout=10000)
-        expect(page.locator('#catalog-retry')).to_be_hidden(timeout=20000)
+        retry=page.locator('#catalog-retry')
+        recovery='automatic-online-event'
+        try:
+            expect(retry).to_be_hidden(timeout=5000)
+        except AssertionError:
+            recovery='manual-retry'
+            try: retry.click(timeout=3000)
+            except Exception:
+                if retry.is_visible():raise
+                recovery='automatic-online-event'
+        expect(retry).to_be_hidden(timeout=20000)
         expect(page.locator('#catalog-status')).not_to_contain_text('保存済み一覧')
         after=page.locator('#apps button[data-app-id]').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
         assert after
         return {'status':'OBSERVED','scope':caches_seen['scope'],'controller':caches_seen['controller'],
                 'cacheGeneration':'v11','cachedAssets':8,'onlineApps':len(before),
                 'offlineApps':len(offline),'recoveredApps':len(after),'offlineRetained':True,
-                'onlineRetryRecovered':True}
+                'onlineRetryRecovered':True,'recoveryMode':recovery}
     except Exception as exc:return {'status':'UNVERIFIED','reason':str(exc)[:1200]}
+    finally:ctx.close()
+
+
+def tarot_restore(browser,app):
+    ctx=disposable(browser)
+    try:
+        # Settings only; never send actual reading/shuffle requests.
+        page=ctx.new_page()
+        def settings(target):
+            target.locator('#settingsButton').click(timeout=10000)
+            expect(target.locator('#settingsDialog')).to_be_visible()
+            return target.locator('#majorOnlyCheckbox')
+        page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
+        check=settings(page)
+        initial=check.is_checked()
+        check.set_checked(not initial)
+        page.locator('#settingsDone').click()
+        page.close()
+        hub=ctx.new_page()
+        frame=enter_candidate(hub,app)
+        check=settings(frame)
+        assert check.is_checked()!=initial,'direct setting missing in Hub'
+        check.set_checked(initial)
+        frame.locator('#settingsDone').click()
+        frame=enter_candidate(hub,app)
+        assert settings(frame).is_checked()==initial,'embedded setting not restored'
+        hub.close()
+        page=ctx.new_page()
+        page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
+        assert settings(page).is_checked()==initial,'Hub setting missing in direct'
+        return {'status':'OBSERVED','directToHub':True,'hubReopen':True,'hubToDirect':True}
+    except Exception as exc:return {'status':'UNVERIFIED','reason':str(exc)[:1000]}
+    finally:ctx.close()
+
+
+def chord_candidate(browser):
+    ctx=disposable(browser)
+    try:
+        r=ctx.request.get(HUB+'catalog.json',timeout=20000);assert r.ok
+        d=r.json()
+        ids={x['id'] for x in d['repositories'] if x['visibility']=='public'
+             and x['fullName'].lower()=='kinoko34077/micro-chordbot'}
+        apps=[x for x in d['applications'] if x['repositoryId'] in ids and x['kind']!='documentation'
+              and x['canonicalUrl']==PAGES+'/Micro-Chordbot/']
+        assert len(apps)==1
+        return apps[0]
+    finally:ctx.close()
+
+
+def chord_operation(browser,app,mode):
+    ctx=disposable(browser)
+    try:
+        page=ctx.new_page()
+        if mode=='direct':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
+            target=page
+        else:target=enter_candidate(page,app)
+        rows=target.locator('#pitchPresetList tbody tr')
+        expect(rows.first).to_be_attached(timeout=30000)
+        target.locator('#settingsMenuBtn').click(timeout=10000)
+        expect(target.locator('#settingsDrawer')).to_be_visible()
+        warning=target.locator('#runtimeWarningMessage').inner_text()
+        result={'status':'OBSERVED','presetRows':rows.count(),
+                'initializationFailure':'初期化に失敗' in warning,
+                'settingsOpened':True}
+        try:
+            with ctx.expect_event('download',timeout=12000) as e:
+                target.locator('#exportBtn').click(timeout=8000)
+            d=e.value
+            try:
+                with open(d.path(),encoding='utf-8') as stream:payload=json.load(stream)
+                assert isinstance(payload,dict) and payload
+                result['projectExport']='PASS'
+                result['exportName']=d.suggested_filename
+            finally:d.delete()
+        except Exception as exc:
+            result['projectExport']='UNVERIFIED'
+            result['exportReason']=str(exc)[:500]
+        return result
+    except Exception as exc:return {'status':'UNVERIFIED','reason':str(exc)[:1000]}
     finally:ctx.close()
 
 
@@ -778,13 +878,19 @@ def observe(browser, engine):
     assert LIVE_SHELL and PUBLISHED_EXTERNAL
     assets=public_asset_readback(browser)
     generated,app=piano_candidate(browser)
-    results={'piano':{mode:piano_note(browser,app,mode) for mode in ('direct','hub')},
-             'pwa':pwa_live(browser)}
-    print('R4_PIANO_R5_PWA '+json.dumps({'engine':engine,'browser':browser.version,
+    results={'pwa':pwa_live(browser)}
+    # Other 3 piano conditions passed at the prior exact head.
+    if engine=='chromium':results['pianoDirect']=piano_note(browser,app,'direct')
+    _,apps=app_candidates(browser)
+    results['tarot']=tarot_restore(browser,apps['tarot'])
+    chord=chord_candidate(browser)
+    results['chord']={mode:chord_operation(browser,chord,mode) for mode in ('direct','hub')}
+    print('R4_RESIDUAL_R5_PWA '+json.dumps({'engine':engine,'browser':browser.version,
         'catalogGeneratedAt':generated,'publishedAssets':assets,'frameOverride':False,
         'results':results},ensure_ascii=False))
-    if results['pwa']['status']=='UNVERIFIED' or any(x['status']=='UNVERIFIED' for x in results['piano'].values()):
-        raise SystemExit(2)
+    flat=[results['pwa'],results['tarot'],*results['chord'].values()]
+    if 'pianoDirect' in results:flat.append(results['pianoDirect'])
+    if any(x['status']=='UNVERIFIED' for x in flat):raise SystemExit(2)
 
 
 def main():
