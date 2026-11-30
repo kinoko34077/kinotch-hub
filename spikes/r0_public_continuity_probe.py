@@ -1,10 +1,11 @@
-"""R0 public URL observation, disposable Chromium context only.
+"""R0 public URL observation, disposable Chromium or WebKit context only.
 
 No accounts or user data. No production writes. Non-read HTTP methods and
 service workers are blocked for this storage-only observation.
 The candidate sandbox is applied only in the test browser's DOM.
 """
 import json
+import sys
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from r0_frame_probe import STATE_PROBE, privacy_preserving_chromium
@@ -94,7 +95,7 @@ def enter(page, app):
     return frame
 
 
-def probe(browser, label, app):
+def probe(browser, label, app, engine='chromium'):
     context=disposable(browser)
     try:
         page=context.new_page()
@@ -118,35 +119,59 @@ def probe(browser, label, app):
             and vals(after)==(('embedded','embedded') if same else ('direct','direct'))
             and before['parentAccess']==same
         )
-        return {'app':label,'url':url,'status':'PASS' if passed else 'FAIL',
+        storage_usable = vals(written)==('embedded','embedded')
+        embedded_persistent = vals(reopened)==('embedded','embedded')
+        direct_to_embedded = {k:before[k].get('value')=='direct' for k in ('local','idb')}
+        embedded_to_direct = {k:after[k].get('value')=='embedded' for k in ('local','idb')}
+        return {'app':label,'url':url,
+                'status':('PASS' if passed else 'FAIL') if engine=='chromium' else 'OBSERVED',
+                'matchesChromiumHypothesis':passed,
+                'storageUsable':storage_usable,'embeddedPersistent':embedded_persistent,
+                'directToEmbedded':direct_to_embedded,'embeddedToDirect':embedded_to_direct,
                 'seed':seed,'before':before,'written':written,
                 'reopened':reopened,'after':after}
     finally:
         context.close()
 
 
+def observe(browser, engine):
+    generated, apps = app_candidates(browser)
+    reports = []
+    for label in ('tarot','gesture','standby'):
+        if label not in apps:
+            reports.append({'app':label,'status':'UNVERIFIED','reason':'catalog candidate absent'})
+            continue
+        try:
+            reports.append(probe(browser,label,apps[label],engine))
+        except Exception as exc:
+            reports.append({'app':label,'status':'UNVERIFIED',
+                            'reason':type(exc).__name__+': '+str(exc)[:350]})
+    print('R0_PUBLIC_CONTINUITY '+json.dumps(
+        {'catalogGeneratedAt':generated,'browser':browser.version,'engine':engine,
+         'serviceWorkers':'blocked','reports':reports},ensure_ascii=False))
+    # A WebKit observation is not a Chromium acceptance assertion.
+    # Do not turn storage denial or partition differences into an execution failure.
+    expected = 'PASS' if engine=='chromium' else 'OBSERVED'
+    if any(r['status']!=expected for r in reports):
+        raise SystemExit(2)
+
+
 def main():
+    engine = sys.argv[1] if len(sys.argv)>1 else 'chromium'
+    assert engine in ('chromium','webkit'), engine
     with sync_playwright() as p:
+        if engine == 'webkit':
+            browser = p.webkit.launch()
+            try:
+                observe(browser,engine)
+            finally:
+                browser.close()
+            return
         harness=p.chromium.launch(args=['--enable-automation'])
         try:
             browser=privacy_preserving_chromium(p,harness,None)
             try:
-                generated,apps=app_candidates(browser)
-                reports=[]
-                for label in ('tarot','gesture','standby'):
-                    if label not in apps:
-                        reports.append({'app':label,'status':'UNVERIFIED','reason':'catalog candidate absent'})
-                        continue
-                    try:
-                        reports.append(probe(browser,label,apps[label]))
-                    except Exception as exc:
-                        reports.append({'app':label,'status':'UNVERIFIED',
-                                        'reason':type(exc).__name__+': '+str(exc)[:350]})
-                print('R0_PUBLIC_CONTINUITY '+json.dumps(
-                    {'catalogGeneratedAt':generated,'browser':browser.version,
-                     'serviceWorkers':'blocked','reports':reports},ensure_ascii=False))
-                if any(r['status']!='PASS' for r in reports):
-                    raise SystemExit(2)
+                observe(browser,engine)
             finally:
                 browser.close()
         finally:
