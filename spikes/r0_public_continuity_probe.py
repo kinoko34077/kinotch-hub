@@ -152,7 +152,7 @@ def probe(browser, label, app, engine='chromium'):
 
 
 
-def gesture_operation(browser, app, context_factory=disposable, enter_app=enter, diagnostic=True):
+def gesture_operation(browser, app, context_factory=disposable, enter_app=enter, diagnostic=True, context_events=False):
     """Exercise the app's actual validated Profile and actual file export.
 
     All edits are synthetic and stored only in the disposable browser.
@@ -186,14 +186,15 @@ def gesture_operation(browser, app, context_factory=disposable, enter_app=enter,
 
     def download_check(page, target, name):
         try:
-            with page.expect_download(timeout=10000) as event:
+            waiter = page.context.expect_event('download',timeout=10000) if context_events else page.expect_download(timeout=10000)
+            with waiter as event:
                 target.locator('#export-profile').click()
             download=event.value
             try:
                 with open(download.path(),encoding='utf-8') as stream:
                     data=json.load(stream)
                 assert contains_value(data,name), 'export missing edited profile name'
-                return {'status':'PASS','url':page.url}
+                return {'status':'PASS','url':page.url,'eventScope':'context' if context_events else 'page'}
             finally:
                 download.delete()
         except Exception as exc:
