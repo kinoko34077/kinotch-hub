@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'spikes/r4_candidate_integration_probe.py'
+      - 'spikes/r5_sw_upgrade_probe.py'
       - '.github/workflows/r4-candidate-integration.yml'
 permissions: {}
 jobs:
@@ -26,6 +26,11 @@ jobs:
           persist-credentials: false
           ref: bd66e93a7041b57f611552c62a891e7aa728f297
           path: .candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 44225070cdae8d41e8902a2f60adf87698c3ebba
+          path: .previous
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
@@ -35,5 +40,7 @@ jobs:
         run: python -m playwright install --with-deps ${{ matrix.engine }}
       - name: Exact candidate head check
         run: test "$(git -C .candidate rev-parse HEAD)" = bd66e93a7041b57f611552c62a891e7aa728f297
-      - name: Verify deployed launcher assets and actual public apps
-        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --live-shell --published-external
+      - name: Verify released v8 to v11 SW upgrade in isolated loopback
+        run: |
+          test "$(git -C .previous rev-parse HEAD)" = 44225070cdae8d41e8902a2f60adf87698c3ebba
+          python spikes/r5_sw_upgrade_probe.py ${{ matrix.engine }} .previous/preview .candidate/preview
