@@ -7,6 +7,8 @@ const CatalogRuntime=(()=>{
   // Only catalog-admitted Pages entries may enter the approved shared origin.
   // This is a trust boundary, NOT isolation from the Hub parent.
   const managedPages=new WeakSet();
+  // Existing explicitly configured public deployments; never grant download capability here.
+  const managedExternal=new WeakSet();
   // Cosmetic fallback metadata only; never an admission or launch policy.
   const appearance=Object.freeze({
     'repo:1408820750:main':{alias:'tarot',glyph:'✦'},
@@ -45,6 +47,7 @@ const CatalogRuntime=(()=>{
       const item=Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
         note:''});
       if(!external&&a.publication.basis==='github-pages')managedPages.add(item);
+      if(external&&a.publication.basis==='public-deployment')managedExternal.add(item);
       items.push(item);
     }
     return {data,generated,expires,items:items.sort((a,b)=>a.title.localeCompare(b.title,'ja'))};
@@ -68,6 +71,9 @@ const CatalogRuntime=(()=>{
   function launchSandbox(app,hubOrigin){
     if(managedPages.has(app)&&hubOrigin===PAGES&&new URL(app.url).origin===PAGES){
       return 'allow-scripts allow-same-origin allow-downloads';
+    }
+    if(managedExternal.has(app)&&hubOrigin===PAGES&&new URL(app.url).origin!==PAGES){
+      return 'allow-scripts allow-same-origin';
     }
     return 'allow-scripts';
   }
