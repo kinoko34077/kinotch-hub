@@ -152,13 +152,13 @@ def probe(browser, label, app, engine='chromium'):
 
 
 
-def gesture_operation(browser, app):
+def gesture_operation(browser, app, context_factory=disposable, enter_app=enter, diagnostic=True):
     """Exercise the app's actual validated Profile and actual file export.
 
     All edits are synthetic and stored only in the disposable browser.
     No app internals or direct storage API are used for this acceptance check.
     """
-    context = disposable(browser)
+    context = context_factory(browser)
     result = {'app':'gesture','status':'UNVERIFIED','steps':{}}
     steps = result['steps']
     direct_name = 'R0 direct acceptance'
@@ -211,7 +211,7 @@ def gesture_operation(browser, app):
         direct.close()
 
         hub=context.new_page()
-        frame=enter(hub,app)
+        frame=enter_app(hub,app)
         ready(frame)
         expect(frame.locator('#profile-title')).to_have_value(direct_name)
         steps['directToEmbeddedAppRestore']=True
@@ -221,7 +221,7 @@ def gesture_operation(browser, app):
         result['candidateExport']=embedded_export
         steps['embeddedJsonExport']=embedded_export['status']=='PASS'
 
-        frame=enter(hub,app)
+        frame=enter_app(hub,app)
         ready(frame)
         expect(frame.locator('#profile-title')).to_have_value(embedded_name)
         steps['embeddedAppRestore']=True
@@ -232,7 +232,7 @@ def gesture_operation(browser, app):
         expect(direct.locator('#profile-title')).to_have_value(embedded_name)
         steps['embeddedToDirectAppRestore']=True
         result['status']='PASS' if all(steps.values()) else 'FAIL'
-        if not steps['embeddedJsonExport']:
+        if diagnostic and not steps['embeddedJsonExport']:
             direct.close()
             # Diagnostic only: an owned same-origin app without sandbox in a
             # disposable browser. Never a production policy or deployment.
