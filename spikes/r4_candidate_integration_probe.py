@@ -643,17 +643,140 @@ def remaining_operation(browser,app,key,mode):
         ctx.close()
 
 
+def piano_candidate(browser):
+    ctx=disposable(browser)
+    try:
+        res=ctx.request.get(HUB+'catalog.json',timeout=20000)
+        assert res.ok
+        data=res.json()
+        ids={r['id'] for r in data['repositories'] if r['visibility']=='public'
+             and r['fullName'].lower()=='kinoko34077/microtone-piano'}
+        apps=[a for a in data['applications'] if a['repositoryId'] in ids and a['kind']!='documentation']
+        assert len(apps)==1
+        app=apps[0]
+        assert app['canonicalUrl'].startswith(PAGES+'/microtone-piano/')
+        return data['generatedAt'],app
+    finally:ctx.close()
+
+
+def piano_note(browser,app,mode):
+    ctx=disposable(browser)
+    # Pass-through observation only. Real native node methods are called
+    # unchanged. A successful start is not physical sound onset.
+    ctx.add_init_script("""() => {
+      const evidence={starts:[],stops:[]};let next=0;
+      Object.defineProperty(window,'__hubNoteEvidence',{value:evidence});
+      const ids=new WeakMap();
+      for(const name of ['AudioBufferSourceNode','OscillatorNode']){
+        const proto=window[name]?.prototype;
+        if(!proto)continue;
+        for(const op of ['start','stop']){
+          const original=proto[op];
+          proto[op]=function(...args){
+            const result=original.apply(this,args);
+            if(!ids.has(this))ids.set(this,++next);
+            const row={node:ids.get(this),type:name,contextState:this.context.state,
+                       hasBuffer:name==='AudioBufferSourceNode'?!!this.buffer:null};
+            evidence[op==='start'?'starts':'stops'].push(row);
+            return result;
+          };
+        }
+      }
+    }""".replace("() => {","(() => {",1)+")()")
+    try:
+        page=ctx.new_page()
+        if mode=='direct':
+            page.goto(app['canonicalUrl'],wait_until='domcontentloaded',timeout=25000)
+            target=page
+        else:target=enter_candidate(page,app)
+        keys=target.locator('[data-keyboard-viewport="upper"] [data-key-color="white"] [data-depth][data-invalid="false"]')
+        expect(keys.first).to_be_visible(timeout=25000)
+        # Locate a visible, labelled, playable white segment unobstructed
+        # by black keys. Frame-local hit test; bounding_box is top-level.
+        point=target.evaluate("""() => {
+          for(const el of document.querySelectorAll('[data-keyboard-viewport="upper"] [data-key-color="white"] [data-depth][data-invalid="false"]')){
+            if(!el.textContent.trim())continue;
+            const r=el.getBoundingClientRect(), x=r.left+r.width/2,y=r.top+r.height/2;
+            if(x<10||x>innerWidth-10||y<10||y>innerHeight-10)continue;
+            if(el.contains(document.elementFromPoint(x,y))){
+              return {column:el.parentElement.dataset.keyColumn,depth:el.dataset.depth};
+            }
+          }return null;
+        }""")
+        assert point,'no visible playable note segment'
+        key=target.locator('[data-keyboard-viewport="upper"] [data-key-color="white"][data-key-column="'+point['column']+'"] [data-depth="'+point['depth']+'"]')
+        box=key.bounding_box()
+        assert box
+        x,y=box['x']+box['width']/2,box['y']+box['height']/2
+        before=target.evaluate('()=>window.__hubNoteEvidence.starts.length')
+        page.mouse.move(x,y);page.mouse.down()
+        try:
+            target.wait_for_function('(n)=>window.__hubNoteEvidence.starts.length>n',arg=before,timeout=25000)
+            note=target.evaluate('n=>window.__hubNoteEvidence.starts.slice(n).find(x=>x.contextState==="running")',before)
+            assert note,'native start without running audio context'
+        finally:page.mouse.up()
+        target.wait_for_function('(n)=>window.__hubNoteEvidence.stops.some(x=>x.node===n)',arg=note['node'],timeout=15000)
+        return {'status':'OBSERVED','nativeStart':note['type'],'runningContext':True,
+                'hasBuffer':note['hasBuffer'],'nativeStop':True,'url':target.url}
+    except Exception as exc:return {'status':'UNVERIFIED','reason':str(exc)[:1000]}
+    finally:ctx.close()
+
+
+def pwa_live(browser):
+    # Real SW registration, no response interception or permission grants.
+    # Only the public launcher is opened; no user account or app execution.
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='allow')
+    try:
+        page=ctx.new_page()
+        page.goto(HUB,wait_until='domcontentloaded',timeout=25000)
+        expect(page.locator('#catalog-status')).to_contain_text('更新 ',timeout=20000)
+        before=page.locator('#apps button[data-app-id]').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
+        assert before
+        page.wait_for_function('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.active)',timeout=30000)
+        page.reload(wait_until='domcontentloaded',timeout=25000)
+        page.wait_for_function('!!navigator.serviceWorker.controller',timeout=20000)
+        caches_seen=page.evaluate("""async () => {
+            const r=await navigator.serviceWorker.ready;
+            const keys=await caches.keys();
+            const out={scope:r.scope,controller:navigator.serviceWorker.controller.scriptURL,caches:{}};
+            for(const k of keys.filter(k=>k.startsWith('kinotch-hub-preview-'))){
+                const c=await caches.open(k);
+                out.caches[k]=(await c.keys()).map(r=>r.url).sort();
+            }return out;
+        }""")
+        assert caches_seen['scope']==HUB and caches_seen['controller']==HUB+'sw.js'
+        assert list(caches_seen['caches'])==['kinotch-hub-preview-v11'],caches_seen
+        assert len(caches_seen['caches']['kinotch-hub-preview-v11'])==8,caches_seen
+        ctx.set_offline(True)
+        page.reload(wait_until='domcontentloaded',timeout=25000)
+        expect(page.locator('#catalog-status')).to_contain_text('保存済み一覧',timeout=20000)
+        offline=page.locator('#apps button[data-app-id]').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
+        assert offline==before
+        expect(page.locator('#catalog-retry')).to_be_visible()
+        ctx.set_offline(False)
+        page.locator('#catalog-retry').click(timeout=10000)
+        expect(page.locator('#catalog-retry')).to_be_hidden(timeout=20000)
+        expect(page.locator('#catalog-status')).not_to_contain_text('保存済み一覧')
+        after=page.locator('#apps button[data-app-id]').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
+        assert after
+        return {'status':'OBSERVED','scope':caches_seen['scope'],'controller':caches_seen['controller'],
+                'cacheGeneration':'v11','cachedAssets':8,'onlineApps':len(before),
+                'offlineApps':len(offline),'recoveredApps':len(after),'offlineRetained':True,
+                'onlineRetryRecovered':True}
+    except Exception as exc:return {'status':'UNVERIFIED','reason':str(exc)[:1200]}
+    finally:ctx.close()
+
+
 def observe(browser, engine):
     assert LIVE_SHELL and PUBLISHED_EXTERNAL
     assets=public_asset_readback(browser)
-    generated,apps=remaining_apps(browser)
-    results={}
-    for key,app in apps.items():
-        results[key]={mode:remaining_operation(browser,app,key,mode) for mode in ('direct','hub')}
-    print('R4_INPUT_GAME_COPY '+json.dumps({'engine':engine,'browser':browser.version,
-        'catalogGeneratedAt':generated,'publishedAssets':assets,'serviceWorkers':'blocked',
-        'frameOverride':False,'syntheticClipboard':True,'results':results},ensure_ascii=False))
-    if any(v['status']=='UNVERIFIED' for modes in results.values() for v in modes.values()):
+    generated,app=piano_candidate(browser)
+    results={'piano':{mode:piano_note(browser,app,mode) for mode in ('direct','hub')},
+             'pwa':pwa_live(browser)}
+    print('R4_PIANO_R5_PWA '+json.dumps({'engine':engine,'browser':browser.version,
+        'catalogGeneratedAt':generated,'publishedAssets':assets,'frameOverride':False,
+        'results':results},ensure_ascii=False))
+    if results['pwa']['status']=='UNVERIFIED' or any(x['status']=='UNVERIFIED' for x in results['piano'].values()):
         raise SystemExit(2)
 
 

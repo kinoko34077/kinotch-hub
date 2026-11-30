@@ -36,4 +36,4 @@ jobs:
       - name: Exact candidate head check
         run: test "$(git -C .candidate rev-parse HEAD)" = bd66e93a7041b57f611552c62a891e7aa728f297
       - name: Verify deployed launcher assets and actual public apps
-        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --live-shell --published-external --atf-only
+        run: python spikes/r4_candidate_integration_probe.py ${{ matrix.engine }} .candidate/preview --live-shell --published-external
