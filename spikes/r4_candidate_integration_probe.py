@@ -107,7 +107,7 @@ def observe(browser, engine):
     except Exception as exc:
         results['external']={'status':'UNVERIFIED','reason':str(exc)[:500]}
     print('R4_CANDIDATE_INTEGRATION '+json.dumps({
-        'engine':engine,'browser':browser.version,'candidateHead':'618ecbde47e3314df79218b64b31acc3f276cb1b',
+        'engine':engine,'browser':browser.version,'candidateHead':'e23a3cae320d0c07458547742b4c553535cd3cd6',
         'catalogGeneratedAt':generated,'shell':'exact-head static response override',
         'serviceWorkers':'blocked','frameSrcBlobControl':BLOB_FRAME_CONTROL,'results':results},ensure_ascii=False))
     if any(r['status']!='PASS' for r in results.values()):
