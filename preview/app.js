@@ -10,7 +10,7 @@ let sourceButton=null,selected=null,press=null,blockedClick=null,backdropPressed
 function currentApp(app){return app&&apps.find(a=>a.id===app.id&&a.url===app.url);}
 function eligible(app){return !!currentApp(app);}
 const dock=document.querySelector('#home-dock'),handle=document.querySelector('#home-handle');
-let dockGesture=null;
+let dockGesture=null,backPress=null;
 function expandHome(expanded){
   dock.dataset.expanded=String(expanded);back.hidden=!expanded;handle.setAttribute('aria-expanded',String(expanded));
   handle.setAttribute('aria-label',expanded?'ホーム操作を折り畳む':'ホーム操作を展開');
@@ -69,7 +69,7 @@ function launch(app,button){
   sourceButton=button;activeApp=app;
   loadFrame(app);home.hidden=true;stage.hidden=false;expandHome(false);handle.focus({preventScroll:true});
 }
-function returnHome(){surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;activeApp=null;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
+function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;activeApp=null;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
 function clearPress(){if(press){clearTimeout(press.timer);press=null;}}
 function showMenu(app,button){
   app=currentApp(app);if(menu.open||!app)return;
@@ -192,7 +192,30 @@ document.addEventListener('pointermove',e=>{if(press&&press.id===e.pointerId&&Ma
 for(const name of ['pointerup','pointercancel'])document.addEventListener(name,e=>{if(press&&press.id===e.pointerId)clearPress();},{passive:true});
 window.addEventListener('blur',clearPress);window.addEventListener('scroll',clearPress,{passive:true});
 menu.addEventListener('contextmenu',e=>e.preventDefault());
-back.addEventListener('click',returnHome);
+// Like the handle, complete a primary pointer tap on pointerup. Some
+// touch sequences after a swipe never synthesize a click.
+back.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  backPress={id:e.pointerId,x:e.clientX,y:e.clientY};
+  back.setPointerCapture(e.pointerId);
+});
+back.addEventListener('pointermove',e=>{
+  const p=backPress;if(p&&p.id===e.pointerId&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>10)backPress=null;
+});
+back.addEventListener('pointerup',e=>{
+  const p=backPress;if(!p||p.id!==e.pointerId)return;
+  backPress=null;
+  const r=back.getBoundingClientRect();
+  if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<=10&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)returnHome();
+});
+for(const name of ['pointercancel','lostpointercapture'])back.addEventListener(name,e=>{
+  if(backPress?.id===e.pointerId)backPress=null;
+});
+// Returning on pointerup can reveal a tile before WebKit synthesizes its click.
+// Cancel only this button's touch compatibility click, not application touches.
+back.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+// Preserve keyboard/assistive activation without a duplicate pointer click.
+back.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)returnHome();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!stage.hidden)returnHome();});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{feedback.textContent='オフライン準備に失敗しました';});
 document.querySelector('#catalog-retry').addEventListener('click',refreshCatalog);
