@@ -46,7 +46,7 @@ jobs:
       - if: github.event_name != 'schedule'
         run: python -m pip install 'playwright==1.65.2'
       - if: github.event_name != 'schedule'
-        run: python -m playwright install --with-deps chromium
+        run: python -m playwright install --with-deps chromium webkit
       - if: github.event_name != 'schedule'
         run: python spikes/test_ios_preview.py
       - name: Prepare Pages artifact

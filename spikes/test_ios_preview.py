@@ -33,6 +33,127 @@ def go_home(page):
     if not page.locator('#back').is_visible():page.locator('#home-handle').click()
     page.locator('#back').click()
 
+def verify_mobile_matrix(browser, engine):
+    # Actual launcher and generated catalog; only external responses are fixtures.
+    # Viewport changes test web layout, not OS rotation or physical safe areas.
+    data=json.loads((ROOT/'preview/catalog.json').read_text(encoding='utf-8'))
+    count=sum(a['kind']!='documentation' for a in data['applications'])
+    for width,height in ((320,568),(390,844),(430,932),(768,1024)):
+        ctx=browser.new_context(viewport={'width':width,'height':height},
+                                is_mobile=True,has_touch=True,device_scale_factor=2,
+                                service_workers='block')
+        try:
+            page=ctx.new_page()
+            page.route('https://**/*',lambda route:route.fulfill(
+                status=200,body='<h1>Mock external candidate</h1>',content_type='text/html'))
+            page.goto(base+'#fixture')
+            expect(page.locator('#apps button')).to_have_count(count+1)
+            probe=page.locator('[data-app-id=probe]')
+            handle=page.locator('#home-handle')
+            back=page.locator('#back')
+            session=ctx.new_cdp_session(page) if engine=='chromium' else None
+            def touch(kind,points):
+                session.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':points})
+            def center(locator):
+                box=locator.bounding_box()
+                assert box is not None
+                return box['x']+box['width']/2,box['y']+box['height']/2
+            def bounds(locator):
+                box=locator.bounding_box()
+                size=page.viewport_size
+                assert box is not None and box['x']>=-1 and box['y']>=-1 and box['x']+box['width']<=size['width']+1 and box['y']+box['height']<=size['height']+1,(engine,size,box)
+                return box
+            def grid():
+                layout=page.evaluate("""() => ({
+                    width:innerWidth,height:innerHeight,
+                    overflow:document.documentElement.scrollWidth>innerWidth+1,
+                    clipped:[...document.querySelectorAll('.app-name')].filter(e=>e.scrollHeight>e.clientHeight+1||e.scrollWidth>e.clientWidth+1).map(e=>e.textContent)
+                })""")
+                size=page.viewport_size
+                assert layout['width']==size['width'] and layout['height']==size['height'],(engine,size,layout)
+                assert not layout['overflow'] and not layout['clipped'],(engine,size,layout)
+            def drag(dx,dy):
+                x,y=center(handle)
+                if session:
+                    touch('touchStart',[{'x':x,'y':y}])
+                    touch('touchMove',[{'x':x+dx,'y':y+dy}])
+                    touch('touchEnd',[])
+                else:
+                    # WebKit has tap automation; this is a real mouse-pointer drag,
+                    # not a claim of physical touch swipe equivalence.
+                    page.mouse.move(x,y)
+                    page.mouse.down()
+                    page.mouse.move(x+dx,y+dy,steps=4)
+                    page.mouse.up()
+            def check_frame(size):
+                rect=bounds(page.locator('iframe'))
+                assert abs(rect['width']-size['width'])<=1 and abs(rect['height']-size['height'])<=1,(engine,size,rect)
+                bounds(handle)
+                assert page.locator('iframe').evaluate('el=>el===window.matrixFrame')
+                expect(page.frame_locator('iframe').locator('#draft')).to_have_value('keep across rotation')
+            grid()
+            probe.scroll_into_view_if_needed()
+            if session:
+                x,y=center(probe)
+                touch('touchStart',[{'x':x,'y':y}])
+                expect(page.locator('#app-menu')).to_be_visible()
+                touch('touchEnd',[])
+            else:
+                probe.click(button='right')
+            expect(page.locator('#app-menu')).to_be_visible()
+            expect(page.locator('iframe')).to_have_count(0)
+            bounds(page.locator('#app-menu'))
+            page.locator('#menu-cancel').tap()
+            expect(page.locator('#app-menu')).to_be_hidden()
+            probe.tap()
+            frame=page.frame_locator('iframe')
+            frame.locator('#draft').fill('keep across rotation')
+            page.locator('iframe').evaluate('el=>window.matrixFrame=el')
+            expect(back).to_be_hidden()
+            check_frame(page.viewport_size)
+            drag(-65,0)
+            expect(back).to_be_visible()
+            bounds(back)
+            drag(35,0)
+            expect(back).to_be_hidden()
+            y0=handle.bounding_box()['y']
+            drag(0,60)
+            assert handle.bounding_box()['y']>y0+30
+            drag(-round(width*.65),0)
+            expect(page.locator('#home-dock')).to_have_attribute('data-side','left')
+            check_frame(page.viewport_size)
+            # Change orientation without replacing the running iframe or its input.
+            page.set_viewport_size({'width':height,'height':width})
+            check_frame(page.viewport_size)
+            handle.tap()
+            expect(back).to_be_visible()
+            bounds(back)
+            handle.tap()
+            expect(back).to_be_hidden()
+            drag(round(height*.65),0)
+            expect(page.locator('#home-dock')).to_have_attribute('data-side','right')
+            drag(-65,0)
+            expect(back).to_be_visible()
+            check_frame(page.viewport_size)
+            back.tap()
+            expect(page.locator('iframe')).to_have_count(0)
+            grid()
+            # A different catalog target must be usable after rotation and return.
+            tile=page.locator('[data-alias=tarot]')
+            tile.scroll_into_view_if_needed()
+            tile.tap()
+            expect(page.locator('iframe')).to_have_attribute('src','https://kinoko34077.github.io/tarot-draw/')
+            expect(page.frame_locator('iframe').locator('h1')).to_have_text('Mock external candidate')
+            handle.tap()
+            expect(back).to_be_visible()
+            back.tap()
+            expect(page.locator('iframe')).to_have_count(0)
+            page.set_viewport_size({'width':width,'height':height})
+            grid()
+            print(f'PASS: mobile matrix {engine} {width}x{height} <-> {height}x{width}: layout, menu, tap, drag, retained input, switch, home',flush=True)
+        finally:
+            ctx.close()
+
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -532,6 +653,10 @@ try:
         assert page.locator('iframe').get_attribute('allow') is None
         go_home(page)
         ctx.close()
+        verify_mobile_matrix(browser,'chromium')
+        browser.close()
+        browser=p.webkit.launch()
+        verify_mobile_matrix(browser,'webkit')
         browser.close()
     print('PASS: icon grid, context menu, native share mock, clipboard fallback, manual copy, keyboard, touch long press/scroll/tap, 2 viewports, input, isolation, return, data-driven routing (mocked), stale links retained, edge home dock/swipe/reposition, public repository references, live refresh interaction continuity, manifest, offline shell')
 finally:
