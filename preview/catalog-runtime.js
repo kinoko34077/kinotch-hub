@@ -77,10 +77,12 @@ const CatalogRuntime=(()=>{
     try{const raw=localStorage.getItem(key);return raw?admit(JSON.parse(raw)):null;}catch{return null;}
   }
   async function read(previous=null){
-    const stored=cached(),old=previous&&(!stored||previous.generated>stored.generated)?previous:stored;
+    const newest=(a,b)=>a&&(!b||a.generated>b.generated)?a:b;
+    let old=newest(previous,cached());
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
     function persist(value){try{localStorage.setItem(key,JSON.stringify(value.data));}catch{}}
-    function retain(){
+    function retain(stored=cached()){
+      old=newest(old,stored);
       if(!old)return null;
       // Recover storage after a failed write without restoring an older catalog.
       if(old!==stored)persist(old);
@@ -91,7 +93,10 @@ const CatalogRuntime=(()=>{
       if(!response.ok)throw Error('unavailable');
       const raw=await response.text();if(raw.length>2000000)throw Error('oversized');
       const current=admit(JSON.parse(raw));
-      if(old&&old.generated>current.generated)return retain();
+      // Another open Hub may have saved a newer catalog during this fetch.
+      const stored=cached();
+      old=newest(old,stored);
+      if(old&&old.generated>current.generated)return retain(stored);
       persist(current);
       return {...current,source:'network'};
     }catch{return retain();}

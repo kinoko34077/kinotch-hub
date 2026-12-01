@@ -271,6 +271,49 @@ try:
         expect(page.locator('[data-app-id="'+first+'"]')).to_have_count(0)
         ctx.close()
         print('PASS: partial publication status/recovery and in-memory snapshot storage recovery')
+        # A delayed response/failure in one tab must adopt a newer catalog
+        # already saved by another tab sharing the same origin storage.
+        for fail in (False,True):
+            ctx=browser.new_context(service_workers='block')
+            ctx.route('https://**/*',lambda route:route.abort())
+            page_a=ctx.new_page()
+            page_b=ctx.new_page()
+            older=catalog_fixture()
+            newer=json.loads(json.dumps(older))
+            removed=newer['applications'].pop(0)['id']
+            newer['repositories'].pop(0)
+            t=datetime.fromisoformat(newer['generatedAt'])+timedelta(seconds=1)
+            newer['generatedAt']=t.isoformat().replace('+00:00','Z')
+            newer['validUntil']=(t+timedelta(days=3)).isoformat().replace('+00:00','Z')
+            for repo in newer['repositories']:repo['observedAt']=newer['generatedAt']
+            for app in newer['applications']:app['publication']['observedAt']=newer['generatedAt']
+            for tab in (page_a,page_b):
+                mock_catalog(tab,older)
+                tab.goto(base)
+                expect(tab.locator('#apps button')).to_have_count(4)
+            page_a.unroute('**/catalog.json')
+            pending=[]
+            page_a.route('**/catalog.json',lambda route:pending.append(route))
+            with page_a.expect_request('**/catalog.json'):
+                page_a.evaluate('() => { void refreshCatalog(); }')
+            page_b.unroute('**/catalog.json')
+            mock_catalog(page_b,newer)
+            page_b.evaluate('refreshCatalog()')
+            expect(page_b.locator('#apps button')).to_have_count(3)
+            assert page_b.evaluate("JSON.parse(localStorage.getItem(CatalogRuntime.key)).generatedAt")==newer['generatedAt']
+            assert len(pending)==1
+            if fail:pending[0].abort()
+            else:pending[0].fulfill(status=200,json=older)
+            expect(page_a.locator('#apps button')).to_have_count(3)
+            expect(page_a.locator('[data-app-id="'+removed+'"]')).to_have_count(0)
+            assert page_a.evaluate("JSON.parse(localStorage.getItem(CatalogRuntime.key)).generatedAt")==newer['generatedAt']
+            page_a.unroute('**/catalog.json')
+            page_a.route('**/catalog.json',lambda route:route.abort())
+            page_a.reload()
+            expect(page_a.locator('#apps button')).to_have_count(3)
+            expect(page_a.locator('[data-app-id="'+removed+'"]')).to_have_count(0)
+            ctx.close()
+        print('PASS: concurrent catalog reads adopt latest stored deletion on delayed response/failure')
         # Live refresh must not replace unchanged controls, dismiss a valid
         # menu, reload a running frame, or keep a removed target launchable.
         ctx=browser.new_context(viewport={'width':390,'height':844})
