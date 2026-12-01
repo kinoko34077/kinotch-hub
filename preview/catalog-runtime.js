@@ -54,7 +54,7 @@ const CatalogRuntime=(()=>{
       if(!r||typeof r.id!=='string'||! /^[1-9][0-9]*$/.test(r.id)||typeof r.fullName!=='string'||!/^kinoko34077\/[A-Za-z0-9._-]+$/.test(r.fullName)||['.','..'].includes(r.fullName.split('/')[1])||r.visibility!=='public'||typeof r.archived!=='boolean'||time(r.observedAt)>generated||repos.has(r.id)||names.has(r.fullName.toLowerCase()))throw Error('invalid repository');
       repos.set(r.id,r);names.add(r.fullName.toLowerCase());
     }
-    const items=[];
+    const items=[];let held=0;
     for(const a of data.applications){
       const r=a&&repos.get(a.repositoryId);
       if(!r||r.fullName.toLowerCase()===OWNER+'/kinotch-hub'||typeof a.id!=='string'||!/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(a.id)||!a.id.startsWith('repo:'+r.id+':')||typeof a.title!=='string'||!a.title.trim()||a.title.length>100||!['application','preview','demo','documentation'].includes(a.kind)||!a.publication||time(a.publication.observedAt)>generated||ids.has(a.id)||urls.has(a.canonicalUrl))throw Error('invalid application');
@@ -63,6 +63,7 @@ const CatalogRuntime=(()=>{
       if(a.iconUrl!==undefined&&!scoped(a.iconUrl,root))throw Error('invalid icon URL');
       ids.add(a.id);urls.add(a.canonicalUrl);
       if(a.kind==='documentation')continue;
+      if(time(a.publication.observedAt)<time(r.observedAt))held++;
       const p=appearance[a.id];
       const item=Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
         note:''});
@@ -70,22 +71,30 @@ const CatalogRuntime=(()=>{
       if(external&&a.publication.basis==='public-deployment')managedExternal.add(item);
       items.push(item);
     }
-    return {data,generated,expires,items:items.sort((a,b)=>a.title.localeCompare(b.title,'ja'))};
+    return {data,generated,expires,held,items:items.sort((a,b)=>a.title.localeCompare(b.title,'ja'))};
   }
   function cached(){
     try{const raw=localStorage.getItem(key);return raw?admit(JSON.parse(raw)):null;}catch{return null;}
   }
-  async function read(){
-    const old=cached(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  async function read(previous=null){
+    const stored=cached(),old=previous&&(!stored||previous.generated>stored.generated)?previous:stored;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    function persist(value){try{localStorage.setItem(key,JSON.stringify(value.data));}catch{}}
+    function retain(){
+      if(!old)return null;
+      // Recover storage after a failed write without restoring an older catalog.
+      if(old!==stored)persist(old);
+      return {...old,source:'cached'};
+    }
     try{
       const response=await fetch('catalog.json',{cache:'no-store',signal:controller.signal});
       if(!response.ok)throw Error('unavailable');
       const raw=await response.text();if(raw.length>2000000)throw Error('oversized');
       const current=admit(JSON.parse(raw));
-      if(old&&old.generated>current.generated)return {...old,source:'cached'};
-      try{localStorage.setItem(key,JSON.stringify(current.data));}catch{}
+      if(old&&old.generated>current.generated)return retain();
+      persist(current);
       return {...current,source:'network'};
-    }catch{return old?{...old,source:'cached'}:null;}
+    }catch{return retain();}
     finally{clearTimeout(timer);}
   }
   function managedExternalOrigin(app,hubOrigin){

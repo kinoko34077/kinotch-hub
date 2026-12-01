@@ -223,6 +223,54 @@ try:
         go_home(page)
         assert fresh.count()==0
         ctx.close()
+        # Partial publication retention is distinct from a fresh catalog generation.
+        ctx=browser.new_context()
+        page=ctx.new_page()
+        data=catalog_fixture()
+        mock_catalog(page,data)
+        page.goto(base)
+        expect(page.locator('#apps button')).to_have_count(4)
+        expect(page.locator('#catalog-status')).not_to_contain_text('確認保留')
+        def advance_observations(held=()):
+            t=datetime.fromisoformat(data['generatedAt'])+timedelta(seconds=1)
+            data['generatedAt']=t.isoformat().replace('+00:00','Z')
+            data['validUntil']=(t+timedelta(days=3)).isoformat().replace('+00:00','Z')
+            for repo in data['repositories']:repo['observedAt']=data['generatedAt']
+            for app in data['applications']:
+                if app['id'] not in held:app['publication']['observedAt']=data['generatedAt']
+            page.evaluate('refreshCatalog()')
+        first=data['applications'][0]['id']
+        advance_observations((first,))
+        expect(page.locator('#catalog-status')).to_contain_text('確認保留 1件')
+        expect(page.locator('#apps button')).to_have_count(4)
+        advance_observations()
+        expect(page.locator('#catalog-status')).not_to_contain_text('確認保留')
+        # A temporarily failed storage write must not permit a stale response
+        # to resurrect a deletion after storage becomes available again.
+        older=json.loads(json.dumps(data))
+        page.evaluate("""() => {
+            window.originalSetItem=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(key,value){
+                if(key===CatalogRuntime.key)throw Error('fixture storage unavailable');
+                return window.originalSetItem.call(this,key,value);
+            };
+        }""")
+        data['applications'].pop(0);data['repositories'].pop(0)
+        advance_observations()
+        expect(page.locator('#apps button')).to_have_count(3)
+        page.evaluate('Storage.prototype.setItem=window.originalSetItem')
+        page.unroute('**/catalog.json')
+        mock_catalog(page,older)
+        page.evaluate('refreshCatalog()')
+        expect(page.locator('#apps button')).to_have_count(3)
+        assert page.evaluate("JSON.parse(localStorage.getItem(CatalogRuntime.key)).applications.length")==3
+        page.unroute('**/catalog.json')
+        page.route('**/catalog.json',lambda route:route.abort())
+        page.reload()
+        expect(page.locator('#apps button')).to_have_count(3)
+        expect(page.locator('[data-app-id="'+first+'"]')).to_have_count(0)
+        ctx.close()
+        print('PASS: partial publication status/recovery and in-memory snapshot storage recovery')
         # Live refresh must not replace unchanged controls, dismiss a valid
         # menu, reload a running frame, or keep a removed target launchable.
         ctx=browser.new_context(viewport={'width':390,'height':844})
