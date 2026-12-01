@@ -178,12 +178,12 @@ function renderRepositories(data){
 async function refreshCatalog(){
   if(refreshing)return;refreshing=true;lastRefresh=Date.now();
   try{
-    const next=await CatalogRuntime.read();
+    const next=await CatalogRuntime.read(snapshot);
     if(!next){catalogStatus.textContent=snapshot?'取得失敗 · 保存済み一覧 · 更新 '+new Date(snapshot.generated).toLocaleString('ja-JP'):'公開カタログを取得できません';document.querySelector('#catalog-retry').hidden=false;return;}
     document.querySelector('#catalog-retry').hidden=next.source!=='cached';
     if(!snapshot||next.generated>snapshot.generated){snapshot=next;apps=[...initialApps(),...next.items];renderApps();renderRepositories(next.data);}
     const active=snapshot;const age=Date.now()-active.generated;
-    catalogStatus.textContent=(next.source==='cached'?'保存済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+active.items.length+'件';
+    catalogStatus.textContent=(next.source==='cached'?'保持済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+active.items.length+'件'+(active.held?' · 確認保留 '+active.held+'件':'');
   }finally{refreshing=false;}
 }
 renderApps();refreshCatalog();
