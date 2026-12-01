@@ -211,6 +211,9 @@ back.addEventListener('pointerup',e=>{
 for(const name of ['pointercancel','lostpointercapture'])back.addEventListener(name,e=>{
   if(backPress?.id===e.pointerId)backPress=null;
 });
+// Returning on pointerup can reveal a tile before WebKit synthesizes its click.
+// Cancel only this button's touch compatibility click, not application touches.
+back.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
 // Preserve keyboard/assistive activation without a duplicate pointer click.
 back.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)returnHome();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!stage.hidden)returnHome();});

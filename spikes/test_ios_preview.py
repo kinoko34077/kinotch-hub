@@ -157,6 +157,8 @@ def verify_mobile_matrix(browser, engine):
             }""")
             back.tap()
             try:
+                # Observe the delayed compatibility-click window as well as immediate return.
+                page.wait_for_timeout(400)
                 expect(page.locator('iframe')).to_have_count(0)
             except AssertionError:
                 print('RETURN_DIAGNOSTIC',engine,width,height,before,page.evaluate("""() => ({
