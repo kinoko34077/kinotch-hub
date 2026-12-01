@@ -72,8 +72,8 @@ def verify_mobile_matrix(browser, engine):
                 size=page.viewport_size
                 assert layout['width']==size['width'] and layout['height']==size['height'],(engine,size,layout)
                 assert not layout['overflow'] and not layout['clipped'],(engine,size,layout)
-            def drag(dx,dy):
-                x,y=center(handle)
+            def drag(dx,dy,target=handle):
+                x,y=center(target)
                 if session:
                     touch('touchStart',[{'x':x,'y':y}])
                     touch('touchMove',[{'x':x+dx,'y':y+dy}])
@@ -135,6 +135,10 @@ def verify_mobile_matrix(browser, engine):
             drag(-65,0)
             expect(back).to_be_visible()
             check_frame(page.viewport_size)
+            # Moving on the return button is not a tap; keep the running frame.
+            drag(0,-20,back)
+            check_frame(page.viewport_size)
+            expect(back).to_be_visible()
             # Record the actual event path at the first rotation-dependent return.
             page.evaluate("""() => {
                 window.matrixEvents=[];
@@ -170,7 +174,7 @@ def verify_mobile_matrix(browser, engine):
             expect(page.frame_locator('iframe').locator('h1')).to_have_text('Mock external candidate')
             handle.tap()
             expect(back).to_be_visible()
-            back.tap()
+            back.press('Enter')
             expect(page.locator('iframe')).to_have_count(0)
             page.set_viewport_size({'width':width,'height':height})
             grid()
