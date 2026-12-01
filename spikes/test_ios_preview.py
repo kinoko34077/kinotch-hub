@@ -135,8 +135,32 @@ def verify_mobile_matrix(browser, engine):
             drag(-65,0)
             expect(back).to_be_visible()
             check_frame(page.viewport_size)
+            # Record the actual event path at the first rotation-dependent return.
+            page.evaluate("""() => {
+                window.matrixEvents=[];
+                for(const kind of ['pointerdown','pointerup','pointercancel','touchstart','touchend','click'])
+                    document.addEventListener(kind,e=>window.matrixEvents.push({
+                        kind,target:e.target.id||e.target.tagName,x:e.clientX,y:e.clientY,
+                        pointerType:e.pointerType,detail:e.detail
+                    }),true);
+            }""")
+            before=page.evaluate("""() => {
+                const b=document.querySelector('#back'),r=b.getBoundingClientRect(),v=visualViewport;
+                return {rect:[r.x,r.y,r.width,r.height],
+                        hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.id,
+                        viewport:[v.width,v.height,v.scale,v.offsetLeft,v.offsetTop],
+                        scroll:[scrollX,scrollY],focus:document.activeElement?.id};
+            }""")
             back.tap()
-            expect(page.locator('iframe')).to_have_count(0)
+            try:
+                expect(page.locator('iframe')).to_have_count(0)
+            except AssertionError:
+                print('RETURN_DIAGNOSTIC',engine,width,height,before,page.evaluate("""() => ({
+                    events:window.matrixEvents,stage:document.querySelector('#stage').hidden,
+                    expanded:document.querySelector('#home-dock').dataset.expanded,
+                    frame:document.querySelector('iframe')?.getAttribute('src')
+                })"""),flush=True)
+                raise
             grid()
             # A different catalog target must be usable after rotation and return.
             tile=page.locator('[data-alias=tarot]')
