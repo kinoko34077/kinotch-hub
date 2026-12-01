@@ -20,7 +20,7 @@
   {
     "repositoryId": "1416615773",
     "key": "main",
-    "title": "Frequency Warp",
+    "title": "Frequency Warp（プレビュー）",
     "kind": "preview",
     "target": "pages",
     "path": ""
@@ -126,7 +126,7 @@
   {
     "repositoryId": "1473695609",
     "key": "main",
-    "title": "Reverb Time Remapping B",
+    "title": "Reverb Time Remapping B（プレビュー）",
     "kind": "preview",
     "target": "pages",
     "path": "app-b/"
