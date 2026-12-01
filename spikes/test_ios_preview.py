@@ -258,7 +258,7 @@ try:
         data['applications'].pop(0);data['repositories'].pop(0)
         advance_observations()
         expect(page.locator('#apps button')).to_have_count(3)
-        page.evaluate('Storage.prototype.setItem=window.originalSetItem')
+        page.evaluate('() => { Storage.prototype.setItem=window.originalSetItem; }')
         page.unroute('**/catalog.json')
         mock_catalog(page,older)
         page.evaluate('refreshCatalog()')
