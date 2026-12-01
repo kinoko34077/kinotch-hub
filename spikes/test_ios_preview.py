@@ -288,6 +288,15 @@ try:
             if item['kind']!='documentation':
                 expect(page.locator('[data-app-id="'+item['id']+'"]')).to_have_count(1)
         expect(page.locator('#repo-list a')).to_have_count(len(real['repositories']))
+        # App names (including publication kind) must not be truncated by layout.
+        for width in (320, 390, 430, 768):
+            page.set_viewport_size({'width':width,'height':844})
+            layout=page.evaluate("""() => ({
+                clipped:[...document.querySelectorAll('.app-name')].filter(e=>e.scrollHeight>e.clientHeight+1 || e.scrollWidth>e.clientWidth+1).map(e=>e.textContent),
+                overflow:document.documentElement.scrollWidth>innerWidth
+            })""")
+            assert not layout['clipped'] and not layout['overflow'], (width,layout)
+        print('PASS: complete app names and no horizontal overflow at 320/390/430/768 px')
         # Client guards independently reject bad publication/visibility data.
         assert page.evaluate("""() => {
             const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));

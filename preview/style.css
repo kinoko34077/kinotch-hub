@@ -17,7 +17,7 @@ h1{font-size:1.3rem;letter-spacing:-.055em;margin:0;font-weight:760}.dot{color:#
 .tile[data-alias=chord] .app-icon{background:linear-gradient(145deg,#6370a8,#20294c)}
 .tile[data-alias=warp] .app-icon{background:linear-gradient(145deg,#55c5ba,#18566b)}
 .tile[data-alias=clock] .app-icon{background:linear-gradient(145deg,#4a4d55,#101215)}
-.app-name{font-size:.71rem;line-height:1.25;text-align:center;max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px #0008}
+.app-name{font-size:.71rem;line-height:1.25;text-align:center;max-width:100%;overflow-wrap:anywhere;text-shadow:0 1px 3px #0008}
 .hint{font-size:.72rem;text-align:center;color:#d0d9e9;margin:28px 0 0}
 #feedback{font-size:.78rem;text-align:center;min-height:1.2em;color:#e1edff;margin:5px 0 16px}
 details{font-size:.76rem;color:#c5cfdf;margin:0 4px}summary{cursor:pointer}details p{line-height:1.6}
