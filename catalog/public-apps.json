@@ -146,5 +146,37 @@
     "kind": "demo",
     "target": "pages",
     "path": "react.html"
+  },
+  {
+    "repositoryId": "1480007238",
+    "key": "main",
+    "title": "簡易DAW ピアノロール",
+    "kind": "application",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1385584542",
+    "key": "main",
+    "title": "監視・実行状況",
+    "kind": "application",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1385584542",
+    "key": "kaep",
+    "title": "KAEP依頼一覧",
+    "kind": "application",
+    "target": "pages",
+    "path": "kaep/"
+  },
+  {
+    "repositoryId": "1387228219",
+    "key": "smc",
+    "title": "SMC監査カバレッジ",
+    "kind": "application",
+    "target": "pages",
+    "path": "smc/"
   }
 ]
