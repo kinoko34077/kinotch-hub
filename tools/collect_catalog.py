@@ -297,46 +297,55 @@ def html_icon(base, metadata, get, page_url=None):
     return None
 
 
+def read_manifest(base, metadata, get, page_url):
+    """Read only a manifest within the confirmed repository scope."""
+    link = safe_url(metadata.href, base, relative_to=page_url)
+    if not link:
+        return None, None
+    raw = get(link, 'manifest')
+    try:
+        manifest = json.loads(raw) if raw is not None else None
+    except (ValueError, UnicodeError):
+        manifest = None
+    return (manifest if isinstance(manifest, dict) else None), getattr(raw, 'url', link)
+
+
+def manifest_icon(base, manifest, link, get):
+    icons = manifest.get('icons') if manifest else None
+    if isinstance(icons, list):
+        for icon in icons[:8]:
+            if not isinstance(icon, dict):
+                continue
+            url = safe_url(icon.get('src'), base, relative_to=link)
+            if url and icon_available(url, get):
+                return url
+    return None
+
+
 def manifest_app(base, html, get):
     """Positive publication metadata; installability/display mode is not an app condition."""
     metadata = html_metadata(html)
     page_url = getattr(html, 'url', base)
-    link = safe_url(metadata.href, base, relative_to=page_url)
     title = title_text(metadata.app_name)
-    icons = []
-    if link:
-        try:
-            raw = get(link, 'manifest')
-        except ProbeUnavailable:
-            if not title:
-                raise
-            raw = None
-        try:
-            manifest = json.loads(raw) if raw is not None else None
-        except (ValueError, UnicodeError):
-            manifest = None
-        if isinstance(manifest, dict):
-            manifest_title = title_text(manifest.get('short_name')) or title_text(manifest.get('name'))
-            link = getattr(raw, 'url', link)
-            start = safe_url(manifest.get('start_url'), base, relative_to=link)
-            if manifest_title and start:
-                title = manifest_title
-                icons = manifest.get('icons', [])
+    try:
+        manifest, link = read_manifest(base, metadata, get, page_url)
+    except ProbeUnavailable:
+        if not title:
+            raise
+        manifest, link = None, None
+    icons_manifest = None
+    if manifest:
+        manifest_title = title_text(manifest.get('short_name')) or title_text(manifest.get('name'))
+        start = safe_url(manifest.get('start_url'), base, relative_to=link)
+        if manifest_title and start:
+            title = manifest_title
+            icons_manifest = manifest
     if not title:
         return None
     app = {'title': title, 'canonicalUrl': base, 'kind': 'application'}
-    if isinstance(icons, list):
-        for icon in icons[:8]:
-            if not isinstance(icon, dict) or not isinstance(icon.get('src'), str):
-                continue
-            url = safe_url(icon['src'], base, relative_to=link)
-            if url and icon_available(url, get):
-                app['iconUrl'] = url
-                break
-    if 'iconUrl' not in app:
-        icon = html_icon(base, metadata, get, page_url=page_url)
-        if icon:
-            app['iconUrl'] = icon
+    icon = manifest_icon(base, icons_manifest, link, get) or html_icon(base, metadata, get, page_url=page_url)
+    if icon:
+        app['iconUrl'] = icon
     return app
 
 
@@ -371,7 +380,17 @@ def curated_app(definition, base, url, get):
         if icon_available(icon, get):
             app['iconUrl'] = icon
     if 'iconUrl' not in app:
-        icon = html_icon(base, html_metadata(html), get, page_url=getattr(html, 'url', url))
+        metadata = html_metadata(html)
+        page_url = getattr(html, 'url', url)
+        icon = html_icon(base, metadata, get, page_url=page_url)
+        if not icon:
+            # The curated definition already establishes identity. A manifest
+            # supplies optional artwork only, not a different launch URL.
+            try:
+                manifest, link = read_manifest(base, metadata, get, page_url)
+            except ProbeUnavailable:
+                manifest, link = None, None
+            icon = manifest_icon(base, manifest, link, get)
         if icon:
             app['iconUrl'] = icon
     return app
