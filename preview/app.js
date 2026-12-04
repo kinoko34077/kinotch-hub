@@ -67,9 +67,9 @@ function appUrl(app){return new URL(app.url,document.baseURI).href;}
 function launch(app,button){
   app=currentApp(app);if(!app)return;
   sourceButton=button;
-  loadFrame(app);home.hidden=true;stage.hidden=false;expandHome(false);handle.focus({preventScroll:true});
+  loadFrame(app);recordLaunch(app);home.hidden=true;stage.hidden=false;expandHome(false);handle.focus({preventScroll:true});
 }
-function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);([...document.querySelectorAll('#apps button:not([hidden])')].find(b=>b.dataset.appId===id)||searchInput)?.focus();sourceButton=null;}
+function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);renderApps();([...document.querySelectorAll('#apps button:not([hidden])')].find(b=>b.dataset.appId===id)||searchInput)?.focus();sourceButton=null;}
 function clearPress(){if(press){clearTimeout(press.timer);press=null;}}
 function positionMenu(){
   if(!menu.open||!selected)return;
@@ -84,6 +84,7 @@ function showMenu(app,button){
   clearPress();selected={app,button};button.setAttribute('aria-expanded','true');
   menuTitle.textContent=app.title;menuNote.textContent=app.note;browserLink.href=appUrl(app);openButton.hidden=false;
   manualShare.hidden=true;feedback.textContent='';backdropPressed=false;
+  updateFavoriteAction(app);
   menu.showModal();
   positionMenu();
   openButton.focus();
@@ -100,7 +101,7 @@ menu.addEventListener('pointerdown',e=>{backdropPressed=e.target===menu;});
 menu.addEventListener('click',e=>{if(e.target===menu&&backdropPressed)closeMenu();backdropPressed=false;});
 document.querySelector('#menu-cancel').addEventListener('click',()=>closeMenu());
 openButton.addEventListener('click',()=>{if(!selected||!eligible(selected.app))return;const {app,button}=selected;closeMenu(false);launch(app,button);});
-browserLink.addEventListener('click',e=>{if(!selected||!eligible(selected.app)){e.preventDefault();return;}closeMenu();});
+browserLink.addEventListener('click',e=>{if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();});
 shareButton.addEventListener('click',async()=>{
   if(!selected||!eligible(selected.app)){return;}const current=selected,url=appUrl(current.app);
   if(typeof navigator.share==='function'){
@@ -114,6 +115,61 @@ const appList=document.querySelector('#apps');
 const searchInput=document.querySelector('#app-query'),searchClear=document.querySelector('#search-clear'),searchStatus=document.querySelector('#search-status');
 function normalizeSearch(value){return value.normalize('NFKC').toLowerCase();}
 function searchTerms(){return normalizeSearch(searchInput?.value||'').trim().split(/\s+/u).filter(Boolean);}
+// Launcher preferences are local, independent of catalog admission and URLs.
+const organization=document.querySelector('#app-organization'),viewControl=document.querySelector('#app-view'),sortControl=document.querySelector('#app-sort'),favoriteAction=document.querySelector('#menu-favorite'),historyReset=document.querySelector('#history-reset');
+const organizationReady=!!(organization&&viewControl&&sortControl&&favoriteAction&&historyReset);
+const preferencesKey='kinotch-hub.preferences.v1';
+const validPreferenceId=id=>typeof id==='string'&&id.length<=256&&/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(id);
+function emptyPreferences(){return {favorites:new Set(),history:new Map()};}
+function decodePreferences(raw){
+  const p=emptyPreferences();
+  try{
+    if(!raw||raw.length>2000000)return p;
+    const value=JSON.parse(raw);
+    if(value?.version!==1)return p;
+    if(Array.isArray(value.favorites))for(const id of value.favorites.slice(0,4000))if(validPreferenceId(id))p.favorites.add(id);
+    if(Array.isArray(value.history))for(const pair of value.history.slice(0,4000)){
+      if(Array.isArray(pair)&&pair.length===2&&validPreferenceId(pair[0])&&Number.isSafeInteger(pair[1])&&pair[1]>0&&!p.history.has(pair[0]))p.history.set(pair[0],pair[1]);
+    }
+  }catch{}
+  return p;
+}
+let lastPreferenceRaw=null,preferences=emptyPreferences();
+function refreshPreferences(){
+  if(!organizationReady)return;
+  try{
+    const raw=localStorage.getItem(preferencesKey);
+    if(raw!==lastPreferenceRaw){preferences=decodePreferences(raw);lastPreferenceRaw=raw;}
+  }catch{}
+}
+function savePreferences(){
+  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history]});
+  try{localStorage.setItem(preferencesKey,raw);lastPreferenceRaw=raw;}
+  catch{feedback.textContent='端末に保存できません。この画面内でのみ保持します';}
+}
+function recordLaunch(app){
+  if(!organizationReady||!validPreferenceId(app.id))return;
+  refreshPreferences();
+  const count=Math.min(Number.MAX_SAFE_INTEGER,(preferences.history.get(app.id)||0)+1);
+  preferences.history.delete(app.id);
+  preferences.history=new Map([[app.id,count],...preferences.history]);
+  if(preferences.history.size>4000)preferences.history.delete([...preferences.history.keys()].at(-1));
+  savePreferences();
+}
+function updateFavoriteAction(app){
+  if(!favoriteAction)return;
+  favoriteAction.hidden=!organizationReady||!validPreferenceId(app?.id);
+  if(!favoriteAction.hidden)favoriteAction.textContent=preferences.favorites.has(app.id)?'お気に入りから解除':'お気に入りに追加';
+}
+function orderedApps(){
+  const sort=sortControl?.value;
+  if(sort!=='recent'&&sort!=='frequency')return apps;
+  const rank=new Map([...preferences.history.keys()].map((id,i)=>[id,i]));
+  const recent=id=>rank.get(id)??Infinity;
+  return [...apps].sort((a,b)=>sort==='frequency'?
+    (preferences.history.get(b.id)||0)-(preferences.history.get(a.id)||0):
+    (recent(a.id)===recent(b.id)?0:recent(a.id)<recent(b.id)?-1:1));
+}
 let renderedTiles=new Map();
 function sameAppearance(a,b){return a.url===b.url&&a.title===b.title&&a.iconUrl===b.iconUrl&&a.glyph===b.glyph&&a.alias===b.alias;}
 function createTile(app){
@@ -139,7 +195,7 @@ function createTile(app){
 function renderApps(){
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
-  for(const app of apps){
+  for(const app of orderedApps()){
     const old=previous.get(app.id),button=old&&sameAppearance(old.app,app)?old.button:createTile(app);
     next.set(app.id,{app,button});desired.push(button);
   }
@@ -151,17 +207,21 @@ function renderApps(){
     for(let i=0;i<desired.length;i++)if(appList.children[i]!==desired[i])appList.insertBefore(desired[i],appList.children[i]||null);
   }
   renderedTiles=next;
-  const terms=searchTerms(),visible=[];
+  const terms=searchTerms(),visible=[],view=viewControl?.value||'all';
+  if(historyReset)historyReset.disabled=!preferences.history.size;
   for(const {app,button} of next.values()){
     const haystack=normalizeSearch(app.title+' '+app.url);
-    const hidden=!terms.every(term=>haystack.includes(term));
+    const favorite=preferences.favorites.has(app.id);
+    button.toggleAttribute('data-favorite',favorite);
+    if(favorite)button.setAttribute('aria-label',app.title+'（お気に入り）');else button.removeAttribute('aria-label');
+    const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id));
     if(button.hidden!==hidden){button.hidden=hidden;changed=true;}
     if(!hidden)visible.push(button);
   }
   if(changed&&press){blockedClick=press.button;clearPress();}
   if(searchInput&&searchClear&&searchStatus){
     searchClear.disabled=searchInput.value==='';
-    searchStatus.hidden=!terms.length||(!snapshot&&!diagnostic);
+    searchStatus.hidden=(!terms.length&&view==='all')||(!snapshot&&!diagnostic);
     const message=visible.length?visible.length+'件のアプリ':'該当するアプリがありません';
     if(searchStatus.textContent!==message)searchStatus.textContent=message;
   }
@@ -172,7 +232,7 @@ function renderApps(){
       const reposition=changed||selected.app.note!==app.note;
       selected.button.setAttribute('aria-expanded','false');
       selected.app=app;selected.button=next.get(app.id).button;selected.button.setAttribute('aria-expanded','true');
-      menuTitle.textContent=app.title;menuNote.textContent=app.note;
+      menuTitle.textContent=app.title;menuNote.textContent=app.note;updateFavoriteAction(app);
       if(reposition)positionMenu();
     }
   }
@@ -233,6 +293,27 @@ if(searchInput&&searchClear&&searchStatus){
   document.querySelector('#app-search').hidden=false;
   searchInput.addEventListener('input',renderApps);
   searchClear.addEventListener('click',()=>{searchInput.value='';renderApps();searchInput.focus({preventScroll:true});});
+}
+if(organizationReady){
+  refreshPreferences();organization.hidden=false;historyReset.hidden=false;
+  viewControl.addEventListener('change',renderApps);
+  sortControl.addEventListener('change',renderApps);
+  favoriteAction.addEventListener('click',()=>{
+    if(!selected||!eligible(selected.app)||!validPreferenceId(selected.app.id))return;
+    const {app,button}=selected;refreshPreferences();
+    if(preferences.favorites.has(app.id))preferences.favorites.delete(app.id);
+    else if(preferences.favorites.size<4000)preferences.favorites.add(app.id);
+    else return;
+    closeMenu(false);savePreferences();renderApps();
+    (button.isConnected&&!button.hidden?button:viewControl).focus({preventScroll:true});
+  });
+  historyReset.addEventListener('click',()=>{
+    refreshPreferences();preferences.history.clear();savePreferences();renderApps();
+  });
+  window.addEventListener('storage',e=>{
+    if(e.key!==preferencesKey&&e.key!==null)return;
+    refreshPreferences();if(!home.hidden)renderApps();
+  });
 }
 renderApps();refreshCatalog();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-lastRefresh>300000)refreshCatalog();}});

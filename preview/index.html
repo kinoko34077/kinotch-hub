@@ -9,6 +9,7 @@
 <body><main id="home">
 <header><div><h1>KiNoTch<span class="dot">.</span> Hub</h1></div></header>
 <div id="app-search" hidden><input id="app-query" type="search" aria-label="アプリを検索" placeholder="アプリを検索" autocomplete="off" spellcheck="false"><button id="search-clear" type="button" disabled>解除</button></div>
+<div id="app-organization" hidden><select id="app-view" aria-label="表示するアプリ"><option value="all">すべて</option><option value="favorites">お気に入り</option><option value="recent">最近開いた</option></select><select id="app-sort" aria-label="並び順"><option value="name">名前順</option><option value="recent">最近開いた順</option><option value="frequency">起動回数順</option></select></div>
 <p id="search-status" role="status" hidden></p>
 <div id="apps" class="apps" aria-label="アプリ一覧"></div>
 <p id="catalog-status" class="hint" role="status">公開カタログ取得中</p>
@@ -16,11 +17,12 @@
 <p id="gesture-hint" class="hint" hidden>タップで開く · 長押し / 右クリックでメニュー</p>
 <p id="feedback" role="status" aria-live="polite"></p>
 <details id="repo-panel" hidden><summary id="repo-summary">公開リポジトリ</summary><ul id="repo-list"></ul></details>
-<details><summary>使い方</summary><p>Safariの共有メニューから「ホーム画面に追加」。ホーム画面から起動し、アプリを選択してください。画面端の取っ手を内側へスライド（またはタップ）してホームボタンを表示します。取っ手は上下に移動でき、反対側まで長くドラッグすると左右端を切り替えられます。キーボードではShift+F10でもメニューを開けます。</p><p>Hub内で動作しない場合はホームに戻り、アプリの操作メニューからブラウザで開けます。</p></details>
+<details><summary>使い方</summary><p>Safariの共有メニューから「ホーム画面に追加」。ホーム画面から起動し、アプリを選択してください。画面端の取っ手を内側へスライド（またはタップ）してホームボタンを表示します。取っ手は上下に移動でき、反対側まで長くドラッグすると左右端を切り替えられます。キーボードではShift+F10でもメニューを開けます。</p><p>Hub内で動作しない場合はホームに戻り、アプリの操作メニューからブラウザで開けます。</p><button id="history-reset" type="button" hidden disabled>起動履歴を消去</button></details>
 </main>
 <dialog id="app-menu" aria-labelledby="menu-title"><div class="menu-inner">
 <h2 id="menu-title"></h2><p id="menu-note"></p>
 <button id="menu-open" type="button"><span>開く</span><span aria-hidden="true">↗</span></button>
+<button id="menu-favorite" type="button" hidden>お気に入りに追加</button>
 <button id="menu-share" type="button"><span>共有</span><span aria-hidden="true">⇧</span></button>
 <a id="menu-browser" target="_blank" rel="noopener noreferrer"><span>ブラウザで開く</span><span aria-hidden="true">↗</span></a>
 <div id="manual-share" hidden><label for="share-url">リンクをコピー</label><input id="share-url" readonly></div>
