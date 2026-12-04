@@ -56,8 +56,7 @@
     "title": "5D Gomoku",
     "kind": "application",
     "target": "pages",
-    "path": "",
-    "icon": "favicon.svg"
+    "path": ""
   },
   {
     "repositoryId": "1361347432",
@@ -169,7 +168,8 @@
     "title": "KAEP依頼一覧",
     "kind": "application",
     "target": "pages",
-    "path": "kaep/"
+    "path": "kaep/",
+    "icon": "kaep-icon.svg"
   },
   {
     "repositoryId": "1387228219",
@@ -177,6 +177,7 @@
     "title": "SMC監査カバレッジ",
     "kind": "application",
     "target": "pages",
-    "path": "smc/"
+    "path": "smc/",
+    "icon": "smc-icon.svg"
   }
 ]
