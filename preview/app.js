@@ -160,6 +160,10 @@ function renderApps(){
 const catalogStatus=document.querySelector('#catalog-status');
 function renderRepositories(data){
   const panel=document.querySelector('#repo-panel'),list=document.querySelector('#repo-list'),label=document.querySelector('#repo-summary');
+  label.textContent='公開リポジトリ ('+data.repositories.length+')';panel.hidden=false;
+  // Do not construct a closed secondary list on startup. Once used, keep
+  // its normal incremental refresh behavior, including confirmed removals.
+  if(!panel.open&&!list.dataset.signature)return;
   const rows=[...data.repositories].sort((a,b)=>a.fullName.localeCompare(b.fullName,'ja'));
   const focused=document.activeElement?.dataset?.repoId;
   const signature=JSON.stringify(rows.map(r=>[r.id,r.fullName]));
@@ -172,8 +176,8 @@ function renderRepositories(data){
     link.target='_blank';link.rel='noopener noreferrer';link.textContent=repo.fullName.split('/')[1];
     li.append(link);fragment.append(li);
   }
-  list.replaceChildren(fragment);label.textContent='公開リポジトリ ('+rows.length+')';panel.hidden=false;
-  if(focused)[...list.querySelectorAll('a')].find(a=>a.dataset.repoId===focused)?.focus();
+  list.replaceChildren(fragment);
+  if(focused)([...list.querySelectorAll('a')].find(a=>a.dataset.repoId===focused)||label).focus();
 }
 function displayCatalog(next,replaceEqual=false){
   if(!snapshot||next.generated>snapshot.generated||
@@ -197,6 +201,9 @@ async function refreshCatalog(){
     displayCatalog(next,early);
   }finally{refreshing=false;}
 }
+document.querySelector('#repo-panel').addEventListener('toggle',e=>{
+  if(e.currentTarget.open&&snapshot)renderRepositories(snapshot.data);
+});
 renderApps();refreshCatalog();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-lastRefresh>300000)refreshCatalog();}});
 document.addEventListener('pointermove',e=>{if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)clearPress();},{passive:true});

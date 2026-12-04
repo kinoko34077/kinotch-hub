@@ -187,6 +187,27 @@ def verify_mobile_matrix(browser, engine):
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch()
+        # Inspect the actual install handler's Requests without relying on
+        # browser HTTP-cache heuristics. Existing real SW/offline tests follow.
+        install_page=browser.new_page()
+        install_page.goto('about:blank')
+        sw=(ROOT/'preview/sw.js').read_text(encoding='utf-8')
+        requests=install_page.evaluate("""async source => {
+            let installed,done;
+            const self={registration:{scope:'https://example.test/hub/'},
+                        addEventListener:(kind,handler)=>{if(kind==='install')installed=handler;}};
+            const result=[];
+            const caches={open:async()=>({addAll:async requests=>{
+                for(const r of requests)result.push([r.url,r.cache]);
+            }})};
+            new Function('self','caches',source)(self,caches);
+            installed({waitUntil:p=>{done=p}});
+            await done;return result;
+        }""",sw)
+        assert len(requests)==8 and len({url for url,_ in requests})==8
+        assert all(url.startswith('https://example.test/hub/') and mode=='reload' for url,mode in requests)
+        install_page.close()
+        print('PASS: all eight shell precache requests bypass browser HTTP cache on install')
         for viewport in ({'width':390,'height':844},{'width':844,'height':390}):
             page = browser.new_page(viewport=viewport)
             page.route('https://**/*',lambda route:route.fulfill(status=200,body='<h1>Mock external candidate</h1>',content_type='text/html'))
@@ -579,7 +600,28 @@ try:
         expect(page.locator('#app-menu')).to_be_hidden()
         expect(chord).to_have_count(0)
         assert page.locator('iframe').count()==0
+        # First expansion uses the latest snapshot, not a stale startup list.
+        expect(page.locator('#repo-list a')).to_have_count(0)
+        expect(page.locator('#repo-summary')).to_have_text('公開リポジトリ (2)')
+        page.locator('#repo-summary').click()
+        expect(page.locator('#repo-list a')).to_have_count(2)
+        link=page.locator('[data-repo-id="'+data['repositories'][0]['id']+'"]')
+        link.focus()
+        link.evaluate('el=>window.originalRepoLink=el')
+        advance()
+        assert link.evaluate('el=>el===window.originalRepoLink&&document.activeElement===el')
+        data['applications'].pop(0);data['repositories'].pop(0)
+        advance()
+        expect(page.locator('#repo-list a')).to_have_count(1)
+        expect(page.locator('#repo-summary')).to_be_focused()
+        page.locator('#repo-summary').click()
+        data['applications'].clear();data['repositories'].clear()
+        advance()
+        expect(page.locator('#repo-list a')).to_have_count(0)
+        page.locator('#repo-summary').click()
+        expect(page.locator('#repo-summary')).to_have_text('公開リポジトリ (0)')
         ctx.close()
+        print('PASS: deferred list uses latest snapshot, stable focus, confirmed removal and empty list')
         # Real generated artifact (not the fixture) must be admitted by the
         # actual launcher. Mock only off-origin images, never catalog.json.
         ctx=browser.new_context()
@@ -592,7 +634,12 @@ try:
         for item in real['applications']:
             if item['kind']!='documentation':
                 expect(page.locator('[data-app-id="'+item['id']+'"]')).to_have_count(1)
+        expect(page.locator('#repo-summary')).to_have_text(f"公開リポジトリ ({len(real['repositories'])})")
+        expect(page.locator('#repo-list a')).to_have_count(0)
+        page.locator('#repo-summary').click()
         expect(page.locator('#repo-list a')).to_have_count(len(real['repositories']))
+        page.locator('#repo-summary').click()
+        print(f"PASS: deferred repository list, 0 -> {len(real['repositories'])} links on first open")
         # App names (including publication kind) must not be truncated by layout.
         for width in (320, 390, 430, 768):
             page.set_viewport_size({'width':width,'height':844})
