@@ -108,7 +108,7 @@ shareButton.addEventListener('click',async()=>{
     catch(e){if(e?.name==='AbortError')return;}
   }
   try{if(!navigator.clipboard?.writeText)throw new Error('unavailable');await navigator.clipboard.writeText(url);if(selected===current&&menu.open){closeMenu();feedback.textContent='リンクをコピーしました';}}
-  catch{if(selected===current&&menu.open){manualShare.hidden=false;shareUrl.value=url;shareUrl.focus();shareUrl.select();}}
+  catch{if(selected===current&&menu.open){manualShare.hidden=false;shareUrl.value=url;positionMenu();shareUrl.focus();shareUrl.select();}}
 });
 const appList=document.querySelector('#apps');
 let renderedTiles=new Map();
@@ -152,9 +152,11 @@ function renderApps(){
     const app=currentApp(selected.app);
     if(!app){closeMenu(false);if(!home.hidden)(desired[0]||document.querySelector('#catalog-retry')).focus();}
     else{
+      const reposition=changed||selected.app.note!==app.note;
       selected.button.setAttribute('aria-expanded','false');
       selected.app=app;selected.button=next.get(app.id).button;selected.button.setAttribute('aria-expanded','true');
       menuTitle.textContent=app.title;menuNote.textContent=app.note;
+      if(reposition)positionMenu();
     }
   }
   if(changed&&focused&&!menu.open&&!home.hidden){
