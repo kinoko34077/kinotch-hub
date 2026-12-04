@@ -509,7 +509,21 @@ def validate_snapshot(data):
         urls.add(url)
 
 
-def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None):
+def load_categories(path=ROOT / 'catalog/app-categories.json'):
+    """Presentation labels only; never a discovery or admission authority."""
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        raise CatalogError('INVALID_APP_CATEGORIES') from None
+    if not isinstance(data, dict) or any(
+            not re.fullmatch(r'repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*', ident)
+            or not isinstance(label, str) or title_text(label) != label
+            for ident, label in data.items()):
+        raise CatalogError('INVALID_APP_CATEGORIES')
+    return data
+
+
+def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None, categories=None):
     if previous is not None:
         validate_snapshot(previous)
     now = now or datetime.now(timezone.utc)
@@ -517,6 +531,15 @@ def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=No
     rows = read_linked_rows(repository_path, get_page, per_page=PER_PAGE, max_pages=MAX_PAGES)
     repos = normalize_repositories(rows, observed)
     apps = discover(repos, definitions, observed, get, previous)
+    if categories is not None:
+        # Retained observations may be shared with previous. Copy before
+        # projecting current presentation metadata; never renew observation.
+        apps = [dict(app) for app in apps]
+        for app in apps:
+            app.pop('category', None)
+            label = title_text(categories.get(app['id']))
+            if label:
+                app['category'] = label
     # The generation clock is after observations in live mode.
     generated = max(now, datetime.now(timezone.utc)) if get_page is get_api_page else now
     data = {'schemaVersion': 1, 'generatedAt': stamp(generated),
@@ -561,9 +584,9 @@ def read_previous():
     return previous
 
 
-def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None):
+def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None, categories=None):
     try:
-        return collect(definitions, get_page, get, now, previous), False
+        return collect(definitions, get_page, get, now, previous, categories), False
     except (ProbeUnavailable, MappedReadError):
         # Network/pagination failure is not an empty public list. Do not
         # fallback on integrity or explicit non-public repository errors.
@@ -587,7 +610,7 @@ def main():
     try:
         definitions = json.loads((ROOT / 'catalog/public-apps.json').read_text(encoding='utf-8'))
         previous = read_previous()
-        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good)
+        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good, categories=load_categories())
         write_atomic(args.output, data)
     except CatalogError as error:
         parser.exit(1, 'Public catalog collection incomplete or invalid (' + str(error) + '); no new snapshot written.\n')

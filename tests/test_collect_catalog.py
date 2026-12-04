@@ -29,6 +29,27 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn('token',json.dumps(data))
         app=data['applications'][0]
         self.assertEqual((app['id'],app['canonicalUrl'],app['iconUrl']),('repo:1:main',base,base+'icon.svg'))
+    def test_categories_are_optional_and_do_not_admit_apps(self):
+        base=c.PAGES+'/example/'
+        labels={'repo:1:main':'音楽・音響','repo:2:main':'未公開候補'}
+        data=c.collect([],one_page([repo(),repo(2,'other',False)]),app_get(base),NOW,categories=labels)
+        self.assertEqual(len(data['applications']),1)
+        self.assertEqual(data['applications'][0]['category'],'音楽・音響')
+        self.assertEqual(data['applications'][0]['id'],'repo:1:main')
+        old=copy.deepcopy(data)
+        retained=c.collect([],one_page([repo()]),lambda *_:b'<title>temporary</title>',NOW,previous=data,categories={})
+        self.assertNotIn('category',retained['applications'][0])
+        self.assertEqual(retained['applications'][0]['publication'],old['applications'][0]['publication'])
+        self.assertEqual(data,old)
+        self.assertNotIn('category',c.collect([],one_page([repo()]),app_get(base),NOW)['applications'][0])
+        self.assertIsNone(c.collect([],one_page([repo()]),app_get(base),NOW,categories={'repo:1:main':'\x00'})['applications'][0].get('category'))
+    def test_category_definition_validation(self):
+        self.assertEqual(c.load_categories().get('repo:1416615773:main'),'音楽・音響')
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'categories.json'
+            for bad in ([],{'bad':'text'},{'repo:1:main':None},{'repo:1:main':'  '},{'repo:1:main':' x'},{'repo:1:main':'\x00'}):
+                path.write_text(json.dumps(bad),encoding='utf-8')
+                with self.subTest(bad=bad),self.assertRaises(c.CatalogError):c.load_categories(path)
     def test_rename_identity_and_add_without_ui(self):
         a=c.collect([],one_page([repo(name='new')]),app_get(c.PAGES+'/new/'),NOW)
         self.assertEqual(a['applications'][0]['id'],'repo:1:main')

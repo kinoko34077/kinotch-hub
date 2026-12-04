@@ -25,8 +25,10 @@ Site Kitの公開検索・site lifecycle等と意味が一致する部分は既�
 | Application | 公開台帳 / snapshot | repoに0..Nアプリ。任意のiconUrlは既存公開アイコンの確認済みHTTPS URLであり、存在しない/取得失敗時は代替表示する。app keyは同一アプリのURL移動で変えない。repoに属する場合は repo:<repoId>:<key>、独立公開サイト用の予約形状は site:<key>（現行収集・admissionはrepo紐付きのみ）。将来対応時も公開所有根拠を明示し、Private repoの代替掲載には使わない。 |
 | CatalogSnapshot | 収集器→Hub / 更新単位 | schema version、生成時刻、鮮度目安時刻（旧validUntilフィールド）、完全な公開repo集合と確認済みアプリ。原子的に切り替える。 |
 | LaunchMethod | Hub / 実行方式 | 公開済みURLを共通方式で起動。互換性情報は方式選択にのみ使用し、個別事前許可を要求しない。 |
-| UserPreference | 端末 / 拡張候補 | 必須契約ではない。 |
+| UserPreference | 端末 / 利用者設定 | お気に入り・起動履歴をHub固有のlocalStorageキーに保存。公開カタログ、起動資格、外部通信から分離。 |
 | RuntimeSession | Hub / セッション | active app ID、起動世代、復帰状態、エラー状態。実行中iframeや音声等は必要時だけ保持し、破棄時の復元は対応アプリの契約に限定。 |
+
+任意categoryは確認済みappの用途表示ラベル。旧版や未設定は未分類として扱い、分類で公開性や起動資格を変更しない。
 
 Catalogのapp配列には所有・公開URLの確認を満たすアプリのみ入れる。デモ・開発プレビューは種別を記録し、現行一覧の名称でも区別する。資料ページはdocumentation種別として起動一覧から除外する。未公開・不明・到達不能・埋込不可は別状態。未公開・不明のURLを起動可能として出さない。repo一覧には公開が確認済みでもアプリがないrepoを表示できる。Hub自身はアプリ起動対象外。
 

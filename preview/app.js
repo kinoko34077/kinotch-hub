@@ -118,6 +118,7 @@ function searchTerms(){return normalizeSearch(searchInput?.value||'').trim().spl
 // Launcher preferences are local, independent of catalog admission and URLs.
 const organization=document.querySelector('#app-organization'),viewControl=document.querySelector('#app-view'),sortControl=document.querySelector('#app-sort'),favoriteAction=document.querySelector('#menu-favorite'),historyReset=document.querySelector('#history-reset');
 const organizationReady=!!(organization&&viewControl&&sortControl&&favoriteAction&&historyReset);
+const categoryOptions=document.querySelector('#app-categories');
 const preferencesKey='kinotch-hub.preferences.v1';
 const validPreferenceId=id=>typeof id==='string'&&id.length<=256&&/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(id);
 function emptyPreferences(){return {favorites:new Set(),history:new Map()};}
@@ -170,6 +171,23 @@ function orderedApps(){
     (preferences.history.get(b.id)||0)-(preferences.history.get(a.id)||0):
     (recent(a.id)===recent(b.id)?0:recent(a.id)<recent(b.id)?-1:1));
 }
+function updateViewCategories(){
+  if(!organizationReady||!categoryOptions)return;
+  const old=viewControl.value;
+  const catalogApps=apps.filter(app=>validPreferenceId(app.id));
+  const labels=new Set(catalogApps.map(app=>app.category).filter(Boolean));
+  if(old.startsWith('category:'))labels.add(old.slice('category:'.length));
+  const options=[...labels].sort((a,b)=>a.localeCompare(b,'ja')).map(label=>['category:'+label,label]);
+  if(catalogApps.some(app=>!app.category)||old==='unclassified')options.push(['unclassified','未分類']);
+  const signature=JSON.stringify(options);
+  if(categoryOptions.dataset.signature===signature)return;
+  categoryOptions.dataset.signature=signature;
+  categoryOptions.replaceChildren(...options.map(([value,label])=>{
+    const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+  }));
+  categoryOptions.hidden=!options.length;
+  viewControl.value=old;
+}
 let renderedTiles=new Map();
 function sameAppearance(a,b){return a.url===b.url&&a.title===b.title&&a.iconUrl===b.iconUrl&&a.glyph===b.glyph&&a.alias===b.alias;}
 function createTile(app){
@@ -193,6 +211,7 @@ function createTile(app){
   return button;
 }
 function renderApps(){
+  updateViewCategories();
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
@@ -214,7 +233,9 @@ function renderApps(){
     const favorite=preferences.favorites.has(app.id);
     button.toggleAttribute('data-favorite',favorite);
     if(favorite)button.setAttribute('aria-label',app.title+'（お気に入り）');else button.removeAttribute('aria-label');
-    const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id));
+    const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id))||
+      (view.startsWith('category:')&&app.category!==view.slice('category:'.length))||
+      (view==='unclassified'&&(!validPreferenceId(app.id)||!!app.category));
     if(button.hidden!==hidden){button.hidden=hidden;changed=true;}
     if(!hidden)visible.push(button);
   }
