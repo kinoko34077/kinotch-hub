@@ -69,7 +69,7 @@ function launch(app,button){
   sourceButton=button;
   loadFrame(app);home.hidden=true;stage.hidden=false;expandHome(false);handle.focus({preventScroll:true});
 }
-function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
+function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);([...document.querySelectorAll('#apps button:not([hidden])')].find(b=>b.dataset.appId===id)||searchInput)?.focus();sourceButton=null;}
 function clearPress(){if(press){clearTimeout(press.timer);press=null;}}
 function positionMenu(){
   if(!menu.open||!selected)return;
@@ -80,7 +80,7 @@ function positionMenu(){
 }
 window.addEventListener('resize',positionMenu);
 function showMenu(app,button){
-  app=currentApp(app);if(menu.open||!app)return;
+  app=currentApp(app);if(menu.open||!app||button.hidden)return;
   clearPress();selected={app,button};button.setAttribute('aria-expanded','true');
   menuTitle.textContent=app.title;menuNote.textContent=app.note;browserLink.href=appUrl(app);openButton.hidden=false;
   manualShare.hidden=true;feedback.textContent='';backdropPressed=false;
@@ -111,6 +111,9 @@ shareButton.addEventListener('click',async()=>{
   catch{if(selected===current&&menu.open){manualShare.hidden=false;shareUrl.value=url;positionMenu();shareUrl.focus();shareUrl.select();}}
 });
 const appList=document.querySelector('#apps');
+const searchInput=document.querySelector('#app-query'),searchClear=document.querySelector('#search-clear'),searchStatus=document.querySelector('#search-status');
+function normalizeSearch(value){return value.normalize('NFKC').toLowerCase();}
+function searchTerms(){return normalizeSearch(searchInput?.value||'').trim().split(/\s+/u).filter(Boolean);}
 let renderedTiles=new Map();
 function sameAppearance(a,b){return a.url===b.url&&a.title===b.title&&a.iconUrl===b.iconUrl&&a.glyph===b.glyph&&a.alias===b.alias;}
 function createTile(app){
@@ -130,7 +133,7 @@ function createTile(app){
   });
   button.addEventListener('contextmenu',e=>{e.preventDefault();clearPress();blockedClick=button;showMenu(app,button);});
   button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();showMenu(app,button);}});
-  button.addEventListener('click',e=>{if(menu.open||(blockedClick===button&&e.detail!==0)){blockedClick=null;return;}launch(app,button);});
+  button.addEventListener('click',e=>{if(button.hidden||menu.open||(blockedClick===button&&e.detail!==0)){blockedClick=null;return;}launch(app,button);});
   return button;
 }
 function renderApps(){
@@ -140,7 +143,7 @@ function renderApps(){
     const old=previous.get(app.id),button=old&&sameAppearance(old.app,app)?old.button:createTile(app);
     next.set(app.id,{app,button});desired.push(button);
   }
-  const changed=appList.children.length!==desired.length||desired.some((button,i)=>appList.children[i]!==button);
+  let changed=appList.children.length!==desired.length||desired.some((button,i)=>appList.children[i]!==button);
   if(changed){
     // A changing grid must not complete a gesture against a moved/replaced tile.
     if(press){blockedClick=press.button;clearPress();}
@@ -148,9 +151,23 @@ function renderApps(){
     for(let i=0;i<desired.length;i++)if(appList.children[i]!==desired[i])appList.insertBefore(desired[i],appList.children[i]||null);
   }
   renderedTiles=next;
+  const terms=searchTerms(),visible=[];
+  for(const {app,button} of next.values()){
+    const haystack=normalizeSearch(app.title+' '+app.url);
+    const hidden=!terms.every(term=>haystack.includes(term));
+    if(button.hidden!==hidden){button.hidden=hidden;changed=true;}
+    if(!hidden)visible.push(button);
+  }
+  if(changed&&press){blockedClick=press.button;clearPress();}
+  if(searchInput&&searchClear&&searchStatus){
+    searchClear.disabled=searchInput.value==='';
+    searchStatus.hidden=!terms.length||(!snapshot&&!diagnostic);
+    const message=visible.length?visible.length+'件のアプリ':'該当するアプリがありません';
+    if(searchStatus.textContent!==message)searchStatus.textContent=message;
+  }
   if(selected){
     const app=currentApp(selected.app);
-    if(!app){closeMenu(false);if(!home.hidden)(desired[0]||document.querySelector('#catalog-retry')).focus();}
+    if(!app||next.get(app.id).button.hidden){closeMenu(false);if(!home.hidden)(visible[0]||searchInput||document.querySelector('#catalog-retry')).focus({preventScroll:true});}
     else{
       const reposition=changed||selected.app.note!==app.note;
       selected.button.setAttribute('aria-expanded','false');
@@ -161,8 +178,8 @@ function renderApps(){
   }
   if(changed&&focused&&!menu.open&&!home.hidden){
     const old=previous.get(focused),replacement=next.get(focused);
-    if(old&&replacement&&old.app.url===replacement.app.url)replacement.button.focus({preventScroll:true});
-    else if(document.activeElement===document.body)desired[0]?.focus({preventScroll:true});
+    if(old&&replacement&&!replacement.button.hidden&&old.app.url===replacement.app.url)replacement.button.focus({preventScroll:true});
+    else if(document.activeElement===document.body||document.activeElement?.hidden)(visible[0]||searchInput)?.focus({preventScroll:true});
   }
 }
 const catalogStatus=document.querySelector('#catalog-status');
@@ -212,6 +229,11 @@ async function refreshCatalog(){
 document.querySelector('#repo-panel').addEventListener('toggle',e=>{
   if(e.currentTarget.open&&snapshot)renderRepositories(snapshot.data);
 });
+if(searchInput&&searchClear&&searchStatus){
+  document.querySelector('#app-search').hidden=false;
+  searchInput.addEventListener('input',renderApps);
+  searchClear.addEventListener('click',()=>{searchInput.value='';renderApps();searchInput.focus({preventScroll:true});});
+}
 renderApps();refreshCatalog();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-lastRefresh>300000)refreshCatalog();}});
 document.addEventListener('pointermove',e=>{if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)clearPress();},{passive:true});
