@@ -309,7 +309,7 @@ try:
             page.evaluate('navigator.serviceWorker.ready')
             page.goto(base)
             page.reload()
-            page.wait_for_function('!!navigator.serviceWorker.controller')
+            page.wait_for_function('() => !!navigator.serviceWorker.controller')
             expect(page.locator('#apps button')).to_have_count(4)
             page.unroute('**/catalog.json')
             page.route('**/catalog.json',lambda route:route.abort())
@@ -458,7 +458,7 @@ try:
         tile.evaluate('el=>window.cachedTile=el')
         tile.focus()
         pending.pop().fulfill(status=200,json=data)
-        page.wait_for_function('!refreshing')
+        page.wait_for_function('() => !refreshing')
         expect(page.locator('#catalog-status')).not_to_contain_text('保持済み一覧')
         assert page.evaluate('window.catalogWrites')==0
         assert tile.evaluate('el=>el===window.cachedTile&&document.activeElement===el')
@@ -482,14 +482,14 @@ try:
         old_data=catalog_fixture()
         mock_catalog(page,old_data)
         page.goto(base)
-        page.wait_for_function('!refreshing')
+        page.wait_for_function('() => !refreshing')
         equal=json.loads(json.dumps(old_data))
         removed=equal['applications'].pop(0)['id']
         equal['repositories'].pop(0)
         page.unroute('**/catalog.json')
         mock_catalog(page,equal)
         page.reload()
-        page.wait_for_function('!refreshing')
+        page.wait_for_function('() => !refreshing')
         expect(page.locator('#apps button')).to_have_count(3)
         expect(page.locator('[data-app-id="'+removed+'"]')).to_have_count(0)
         ctx.close()
@@ -562,7 +562,7 @@ try:
                 mock_catalog(tab,older)
                 tab.goto(base)
                 expect(tab.locator('#apps button')).to_have_count(4)
-                tab.wait_for_function('!refreshing')
+                tab.wait_for_function('() => !refreshing')
             page_a.unroute('**/catalog.json')
             pending=[]
             page_a.route('**/catalog.json',lambda route:pending.append(route))
@@ -738,6 +738,15 @@ try:
             try{CatalogRuntime.admit(copy);return row.ok}catch{return !row.ok}
           });
         }""",vectors), 'shared public URL contract mismatch'
+        title_vectors=json.loads((ROOT/'tests/catalog-title-cases.json').read_text(encoding='utf-8'))
+        assert page.evaluate("""rows=>{
+          const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
+          return rows.every(row=>{
+            const copy=structuredClone(raw);
+            copy.applications.find(a=>a.id==='repo:99:main').title=row.unit.repeat(row.count);
+            try{CatalogRuntime.admit(copy);return row.ok}catch{return !row.ok}
+          });
+        }""",title_vectors), 'shared catalog title length mismatch'
         policy=page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute('content')
         directives={part.strip().split()[0]:part.strip().split()[1:] for part in policy.split(';') if part.strip()}
         assert directives['frame-src']==["'self'",'https://kinoko34077.github.io','https://standby-display.kinotch.workers.dev','blob:']

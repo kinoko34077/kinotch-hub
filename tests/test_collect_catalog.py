@@ -251,6 +251,13 @@ class CatalogTests(unittest.TestCase):
                 self.assertIsNone(opener.open.call_args.args[0].get_header('Authorization'))
                 with self.assertRaises(c.CatalogError):
                     c.request('https://example.com/','application/json',api_auth=True)
+    def test_shared_catalog_title_length(self):
+        fixture=json.loads((c.ROOT/'tests/catalog-title-cases.json').read_text(encoding='utf-8'))
+        for row in fixture:
+            title=row['unit']*row['count']
+            with self.subTest(row=row):
+                self.assertEqual(c.title_text(title)==title,row['ok'])
+
     def test_shared_public_url_contract(self):
         fixture=json.loads((c.ROOT/'tests/public-url-cases.json').read_text())
         for row in fixture['cases']:
