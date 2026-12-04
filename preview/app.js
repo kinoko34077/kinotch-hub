@@ -1,7 +1,7 @@
 'use strict';
 const diagnostic=location.hash==='#fixture';
 const initialApps=()=>diagnostic?[CatalogRuntime.fixture]:[];
-let apps=initialApps(),snapshot=null,refreshing=false,lastRefresh=0,activeApp=null;
+let apps=initialApps(),snapshot=null,refreshing=false,lastRefresh=0;
 const home=document.querySelector('#home'),stage=document.querySelector('#stage'),surface=document.querySelector('#surface'),back=document.querySelector('#back');
 const menu=document.querySelector('#app-menu'),menuTitle=document.querySelector('#menu-title'),menuNote=document.querySelector('#menu-note');
 const openButton=document.querySelector('#menu-open'),shareButton=document.querySelector('#menu-share'),browserLink=document.querySelector('#menu-browser');
@@ -66,10 +66,10 @@ function loadFrame(app){
 function appUrl(app){return new URL(app.url,document.baseURI).href;}
 function launch(app,button){
   app=currentApp(app);if(!app)return;
-  sourceButton=button;activeApp=app;
+  sourceButton=button;
   loadFrame(app);home.hidden=true;stage.hidden=false;expandHome(false);handle.focus({preventScroll:true});
 }
-function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;activeApp=null;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
+function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
 function clearPress(){if(press){clearTimeout(press.timer);press=null;}}
 function showMenu(app,button){
   app=currentApp(app);if(menu.open||!app)return;
@@ -175,15 +175,26 @@ function renderRepositories(data){
   list.replaceChildren(fragment);label.textContent='公開リポジトリ ('+rows.length+')';panel.hidden=false;
   if(focused)[...list.querySelectorAll('a')].find(a=>a.dataset.repoId===focused)?.focus();
 }
+function displayCatalog(next,replaceEqual=false){
+  if(!snapshot||next.generated>snapshot.generated||
+      (replaceEqual&&next.generated===snapshot.generated&&next.data!==snapshot.data)){
+    snapshot=next;apps=[...initialApps(),...next.items];renderApps();renderRepositories(next.data);
+  }
+  const active=snapshot;const age=Date.now()-active.generated;
+  catalogStatus.textContent=(next.source==='cached'?'保持済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+active.items.length+'件'+(active.held?' · 確認保留 '+active.held+'件':'');
+}
 async function refreshCatalog(){
   if(refreshing)return;refreshing=true;lastRefresh=Date.now();
   try{
-    const next=await CatalogRuntime.read(snapshot);
+    let early=false;
+    const next=await CatalogRuntime.read(snapshot,cached=>{
+      if(!snapshot){early=true;displayCatalog(cached);}
+    });
     if(!next){catalogStatus.textContent=snapshot?'取得失敗 · 保存済み一覧 · 更新 '+new Date(snapshot.generated).toLocaleString('ja-JP'):'公開カタログを取得できません';document.querySelector('#catalog-retry').hidden=false;return;}
     document.querySelector('#catalog-retry').hidden=next.source!=='cached';
-    if(!snapshot||next.generated>snapshot.generated){snapshot=next;apps=[...initialApps(),...next.items];renderApps();renderRepositories(next.data);}
-    const active=snapshot;const age=Date.now()-active.generated;
-    catalogStatus.textContent=(next.source==='cached'?'保持済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+active.items.length+'件'+(active.held?' · 確認保留 '+active.held+'件':'');
+    // On startup a successful equal-generation response still wins over the
+    // provisional display, as it did before the cached-first rendering.
+    displayCatalog(next,early&&next.source==='network');
   }finally{refreshing=false;}
 }
 renderApps();refreshCatalog();

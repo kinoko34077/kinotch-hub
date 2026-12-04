@@ -73,19 +73,33 @@ const CatalogRuntime=(()=>{
     }
     return {data,generated,expires,held,items:items.sort((a,b)=>a.title.localeCompare(b.title,'ja'))};
   }
-  function cached(){
-    try{const raw=localStorage.getItem(key);return raw?admit(JSON.parse(raw)):null;}catch{return null;}
+  function cached(previous){
+    try{
+      const raw=localStorage.getItem(key);
+      if(previous&&raw===previous.raw)return previous;
+      return {raw,value:raw?admit(JSON.parse(raw)):null};
+    }catch{return {raw:null,value:null};}
   }
-  async function read(previous=null){
+  async function read(previous=null,onCached){
     const newest=(a,b)=>a&&(!b||a.generated>b.generated)?a:b;
-    let old=newest(previous,cached());
+    const initial=cached();
+    let old=newest(previous,initial.value);
+    // A validated last-good catalog is usable while the network is pending.
+    if(old&&onCached)onCached({...old,source:'cached'});
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-    function persist(value){try{localStorage.setItem(key,JSON.stringify(value.data));}catch{}}
-    function retain(stored=cached()){
-      old=newest(old,stored);
+    function persist(value,stored){
+      try{
+        const raw=JSON.stringify(value.data);
+        if(raw===stored.raw&&stored.value)return stored.value;
+        localStorage.setItem(key,raw);
+      }catch{}
+      return value;
+    }
+    function retain(stored=cached(initial)){
+      old=newest(old,stored.value);
       if(!old)return null;
       // Recover storage after a failed write without restoring an older catalog.
-      if(old!==stored)persist(old);
+      if(old!==stored.value)old=persist(old,stored);
       return {...old,source:'cached'};
     }
     try{
@@ -94,11 +108,10 @@ const CatalogRuntime=(()=>{
       const raw=await response.text();if(raw.length>2000000)throw Error('oversized');
       const current=admit(JSON.parse(raw));
       // Another open Hub may have saved a newer catalog during this fetch.
-      const stored=cached();
-      old=newest(old,stored);
+      const stored=cached(initial);
+      old=newest(old,stored.value);
       if(old&&old.generated>current.generated)return retain(stored);
-      persist(current);
-      return {...current,source:'network'};
+      return {...persist(current,stored),source:'network'};
     }catch{return retain();}
     finally{clearTimeout(timer);}
   }
