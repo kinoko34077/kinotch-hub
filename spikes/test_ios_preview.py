@@ -738,6 +738,15 @@ try:
             try{CatalogRuntime.admit(copy);return row.ok}catch{return !row.ok}
           });
         }""",vectors), 'shared public URL contract mismatch'
+        title_vectors=json.loads((ROOT/'tests/catalog-title-cases.json').read_text(encoding='utf-8'))
+        assert page.evaluate("""rows=>{
+          const raw=JSON.parse(localStorage.getItem('kinotch-hub.catalog.v1'));
+          return rows.every(row=>{
+            const copy=structuredClone(raw);
+            copy.applications.find(a=>a.id==='repo:99:main').title=row.unit.repeat(row.count);
+            try{CatalogRuntime.admit(copy);return row.ok}catch{return !row.ok}
+          });
+        }""",title_vectors), 'shared catalog title length mismatch'
         policy=page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute('content')
         directives={part.strip().split()[0]:part.strip().split()[1:] for part in policy.split(';') if part.strip()}
         assert directives['frame-src']==["'self'",'https://kinoko34077.github.io','https://standby-display.kinotch.workers.dev','blob:']

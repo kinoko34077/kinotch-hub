@@ -1,0 +1,32 @@
+[
+  {
+    "unit": "A",
+    "count": 0,
+    "ok": false
+  },
+  {
+    "unit": "A",
+    "count": 100,
+    "ok": true
+  },
+  {
+    "unit": "A",
+    "count": 101,
+    "ok": false
+  },
+  {
+    "unit": "🎵",
+    "count": 51,
+    "ok": true
+  },
+  {
+    "unit": "🎵",
+    "count": 100,
+    "ok": true
+  },
+  {
+    "unit": "🎵",
+    "count": 101,
+    "ok": false
+  }
+]
