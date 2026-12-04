@@ -28,5 +28,35 @@
     "unit": "🎵",
     "count": 101,
     "ok": false
+  },
+  {
+    "unit": "﻿",
+    "count": 1,
+    "ok": false
+  },
+  {
+    "unit": " ﻿ ",
+    "count": 1,
+    "ok": false
+  },
+  {
+    "unit": "",
+    "count": 1,
+    "ok": false
+  },
+  {
+    "unit": "\ud800",
+    "count": 1,
+    "ok": false
+  },
+  {
+    "unit": "\udfff",
+    "count": 1,
+    "ok": false
+  },
+  {
+    "unit": "A\nB",
+    "count": 1,
+    "ok": false
   }
 ]
