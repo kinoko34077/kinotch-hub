@@ -380,7 +380,7 @@ try:
         page=ctx.new_page()
         data=catalog_fixture()
         page.route('https://**/*',lambda route:route.abort())
-        page.add_init_script(script="""() => {
+        page.add_init_script(script="""(() => {
             localStorage.setItem('kinotch-hub.catalog.v1', %s);
             window.catalogWrites=0;
             const setItem=Storage.prototype.setItem;
@@ -388,7 +388,7 @@ try:
                 if(key==='kinotch-hub.catalog.v1')window.catalogWrites++;
                 return setItem.call(this,key,value);
             };
-        }""" % json.dumps(json.dumps(data,ensure_ascii=False,separators=(',',':'))))
+        })();""" % json.dumps(json.dumps(data,ensure_ascii=False,separators=(',',':'))))
         pending=[]
         page.route('**/catalog.json',lambda route:pending.append(route))
         with page.expect_request('**/catalog.json'):
@@ -418,7 +418,24 @@ try:
         assert page.evaluate('window.catalogWrites')==1
         assert page.evaluate("JSON.parse(localStorage.getItem(CatalogRuntime.key)).applications.length")==3
         ctx.close()
-        print('PASS: cached-first startup before network, unchanged catalog zero writes, newer deletion persisted')
+        # The final network result still wins at equal generation on startup.
+        ctx=browser.new_context(service_workers='block')
+        page=ctx.new_page()
+        old_data=catalog_fixture()
+        mock_catalog(page,old_data)
+        page.goto(base)
+        page.wait_for_function('!refreshing')
+        equal=json.loads(json.dumps(old_data))
+        removed=equal['applications'].pop(0)['id']
+        equal['repositories'].pop(0)
+        page.unroute('**/catalog.json')
+        mock_catalog(page,equal)
+        page.reload()
+        page.wait_for_function('!refreshing')
+        expect(page.locator('#apps button')).to_have_count(3)
+        expect(page.locator('[data-app-id="'+removed+'"]')).to_have_count(0)
+        ctx.close()
+        print('PASS: cached-first startup before network, unchanged catalog zero writes, newer and equal-generation startup deletion persisted')
         # Partial publication retention is distinct from a fresh catalog generation.
         ctx=browser.new_context()
         page=ctx.new_page()

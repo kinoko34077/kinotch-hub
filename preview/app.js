@@ -192,9 +192,9 @@ async function refreshCatalog(){
     });
     if(!next){catalogStatus.textContent=snapshot?'取得失敗 · 保存済み一覧 · 更新 '+new Date(snapshot.generated).toLocaleString('ja-JP'):'公開カタログを取得できません';document.querySelector('#catalog-retry').hidden=false;return;}
     document.querySelector('#catalog-retry').hidden=next.source!=='cached';
-    // On startup a successful equal-generation response still wins over the
-    // provisional display, as it did before the cached-first rendering.
-    displayCatalog(next,early&&next.source==='network');
+    // On startup the final read result wins over the provisional display
+    // at equal generation, preserving the previous startup selection.
+    displayCatalog(next,early);
   }finally{refreshing=false;}
 }
 renderApps();refreshCatalog();
