@@ -268,8 +268,14 @@ class PublicationMetadata(HTMLParser):
 
 
 def title_text(value):
-    return (value.strip() if isinstance(value, str) and 0 < len(value.strip()) <= 100
-            and not any(ord(c) < 32 for c in value) else None)
+    if not isinstance(value, str):
+        return None
+    title = value.strip()
+    if (not 0 < len(title) <= 100
+            or not any(not c.isspace() and c != '\ufeff' for c in title)
+            or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in value)):
+        return None
+    return title
 
 
 def icon_available(url, get):

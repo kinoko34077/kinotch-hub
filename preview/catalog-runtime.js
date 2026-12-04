@@ -45,6 +45,11 @@ const CatalogRuntime=(()=>{
       return true;
     }catch{return false;}
   }
+  function validTitle(value){
+    return typeof value==='string'&&value.length<=200&&
+      !/^[\s\u0085]*$/.test(value)&&!/[\u0000-\u001f\uD800-\uDFFF]/u.test(value)&&
+      (value.length<=100||[...value].length<=100);
+  }
   function admit(data,now=Date.now()){
     if(!data||data.schemaVersion!==1||!Array.isArray(data.repositories)||!Array.isArray(data.applications)||data.repositories.length>1000||data.applications.length>4000)throw Error('invalid catalog');
     const generated=time(data.generatedAt),expires=time(data.validUntil);
@@ -57,7 +62,7 @@ const CatalogRuntime=(()=>{
     const items=[];let held=0;
     for(const a of data.applications){
       const r=a&&repos.get(a.repositoryId);
-      if(!r||r.fullName.toLowerCase()===OWNER+'/kinotch-hub'||typeof a.id!=='string'||!/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(a.id)||!a.id.startsWith('repo:'+r.id+':')||typeof a.title!=='string'||!a.title.trim()||a.title.length>200||(a.title.length>100&&[...a.title].length>100)||!['application','preview','demo','documentation'].includes(a.kind)||!a.publication||time(a.publication.observedAt)>generated||ids.has(a.id)||urls.has(a.canonicalUrl))throw Error('invalid application');
+      if(!r||r.fullName.toLowerCase()===OWNER+'/kinotch-hub'||typeof a.id!=='string'||!/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(a.id)||!a.id.startsWith('repo:'+r.id+':')||!validTitle(a.title)||!['application','preview','demo','documentation'].includes(a.kind)||!a.publication||time(a.publication.observedAt)>generated||ids.has(a.id)||urls.has(a.canonicalUrl))throw Error('invalid application');
       const root=PAGES+'/'+r.fullName.split('/')[1]+'/',external=EXTERNAL_URLS.includes(a.canonicalUrl);
       if(!((external&&a.publication.basis==='public-deployment')||(scoped(a.canonicalUrl,root)&&a.publication.basis==='github-pages')))throw Error('invalid app URL');
       if(a.iconUrl!==undefined&&!scoped(a.iconUrl,root))throw Error('invalid icon URL');

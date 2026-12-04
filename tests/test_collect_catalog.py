@@ -258,6 +258,27 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertEqual(c.title_text(title)==title,row['ok'])
 
+    def test_invalid_manifest_title_is_local_and_utf8_writable(self):
+        base=c.PAGES+'/example/'
+        other=c.PAGES+'/other/'
+        for bad in ('\ud800', '\ufeff'):
+            for fallback in (False, True):
+                with self.subTest(bad=ascii(bad),fallback=fallback):
+                    def get(url,kind):
+                        if url==base and kind=='html':
+                            meta=b'<meta name="application-name" content="Fallback">' if fallback else b''
+                            return meta+b'<link rel="manifest" href="manifest.json">'
+                        if url==base+'manifest.json' and kind=='manifest':
+                            return json.dumps({'name':bad,'start_url':'./'}).encode()
+                        return app_get(other)(url,kind)
+                    data=c.collect([],one_page([repo(),repo(2,'other')]),get,NOW)
+                    titles={a['id']:a['title'] for a in data['applications']}
+                    self.assertEqual(titles,{'repo:1:main':'Fallback','repo:2:main':'App'} if fallback else {'repo:2:main':'App'})
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path=Path(tmp)/'catalog.json'
+                        c.write_atomic(path,data)
+                        self.assertEqual(json.loads(path.read_text(encoding='utf-8')),data)
+
     def test_shared_public_url_contract(self):
         fixture=json.loads((c.ROOT/'tests/public-url-cases.json').read_text())
         for row in fixture['cases']:
