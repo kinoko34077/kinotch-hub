@@ -108,6 +108,19 @@ def verify_mobile_matrix(browser, engine):
             # Keep a menu open while a wide viewport becomes narrow.
             # Select the rightmost visible tile so stale x coordinates fail.
             page.set_viewport_size({'width':height,'height':width})
+            if width==430:
+                probe.click(button='right')
+                bounds(page.locator('#app-menu'))
+                page.evaluate("""Object.defineProperty(navigator,'share',{configurable:true,value:undefined});
+                    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}})""")
+                page.locator('#menu-share').click()
+                expect(page.locator('#manual-share')).to_be_visible()
+                expect(page.locator('#share-url')).to_be_focused()
+                expect(page.locator('#share-url')).to_have_value(base+'fixture.html')
+                bounds(page.locator('#app-menu'))
+                page.locator('#menu-cancel').tap()
+                expect(page.locator('#app-menu')).to_be_hidden()
+                expect(page.locator('iframe')).to_have_count(0)
             tile_id=page.locator('#apps button').evaluate_all("""tiles=>tiles
                 .filter(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})
                 .sort((a,b)=>b.getBoundingClientRect().right-a.getBoundingClientRect().right)[0].dataset.appId""")
