@@ -79,6 +79,49 @@ class CatalogTests(unittest.TestCase):
             return None
         data=c.collect(definitions,one_page([dict(repo(),archived=True)]),get,NOW)
         self.assertEqual(data['applications'][0]['iconUrl'],base+'favicon.svg')
+    def test_curated_manifest_only_icon_and_redirected_metadata(self):
+        base=c.PAGES+'/example/'
+        entry={'repositoryId':'1','key':'demo','title':'Curated','kind':'demo','target':'pages','path':'demo/'}
+        calls=[]
+        def get(url,kind):
+            calls.append((url,kind))
+            if url==base+'demo/' and kind=='html':
+                return c.ProbePayload(b'<link rel="manifest" href="app.json">',base+'nested/index.html')
+            if url==base+'nested/app.json' and kind=='manifest':
+                return c.ProbePayload(b'{"name":"Different title","start_url":"./","icons":[{"src":"https://other.example/icon.svg"},{"src":"icon.svg"}]}',base+'assets/app.json')
+            if url==base+'assets/icon.svg' and kind=='image':return b'<svg/>'
+            raise AssertionError((url,kind))
+        data=c.collect([entry],one_page([repo()]),get,NOW)
+        app=data['applications'][0]
+        self.assertEqual((app['title'],app['kind'],app['canonicalUrl'],app['iconUrl']),
+                         ('Curated','demo',base+'demo/',base+'assets/icon.svg'))
+        self.assertEqual(calls,[(base+'demo/','html'),(base+'nested/app.json','manifest'),(base+'assets/icon.svg','image')])
+    def test_curated_manifest_optional_and_only_when_needed(self):
+        base=c.PAGES+'/example/'
+        entry={'repositoryId':'1','key':'main','title':'Curated','kind':'application','target':'pages','path':''}
+        for mode in ('explicit','html','unavailable','malformed','unsafe'):
+            calls=[]
+            def get(url,kind):
+                calls.append((url,kind))
+                if kind=='html':
+                    link='https://other.example/app.json' if mode=='unsafe' else 'app.json'
+                    icon='<link rel="icon" href="icon.svg">' if mode=='html' else ''
+                    return (f'<link rel="manifest" href="{link}">'+icon).encode()
+                if kind=='manifest':
+                    if mode=='unavailable':raise c.ProbeUnavailable('NETWORK')
+                    if mode=='malformed':return b'not json'
+                    raise AssertionError('unnecessary or unsafe manifest fetch')
+                if kind=='image' and url==base+'icon.svg':return b'<svg/>'
+                raise AssertionError((url,kind))
+            definition=dict(entry,icon='icon.svg') if mode=='explicit' else entry
+            with self.subTest(mode=mode):
+                app=c.collect([definition],one_page([repo()]),get,NOW)['applications'][0]
+                self.assertEqual(app['publication']['observedAt'],c.stamp(NOW))
+                self.assertEqual(app.get('iconUrl'),base+'icon.svg' if mode in ('explicit','html') else None)
+                expected=[(base,'html')]
+                if mode in ('explicit','html'):expected.append((base+'icon.svg','image'))
+                if mode in ('unavailable','malformed'):expected.append((base+'app.json','manifest'))
+                self.assertEqual(calls,expected)
     def test_url_scope_and_untrusted_manifest(self):
         base=c.PAGES+'/example/'
         for u in ('https://evil.example/a','../other/','https://kinoko34077.github.io/other/','/example/%2e%2e/','https://user@kinoko34077.github.io/example/','/example/?token=x','/example/#access_token=x'):
