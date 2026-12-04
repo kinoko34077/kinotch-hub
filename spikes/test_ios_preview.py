@@ -374,6 +374,68 @@ try:
         go_home(page)
         assert fresh.count()==0
         ctx.close()
+        # Saved catalog is visible before the network responds; identical
+        # successful observations must not rewrite storage or replace tiles.
+        ctx=browser.new_context(service_workers='block')
+        page=ctx.new_page()
+        data=catalog_fixture()
+        page.route('https://**/*',lambda route:route.abort())
+        page.add_init_script(script="""(() => {
+            localStorage.setItem('kinotch-hub.catalog.v1', %s);
+            window.catalogWrites=0;
+            const setItem=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(key,value){
+                if(key==='kinotch-hub.catalog.v1')window.catalogWrites++;
+                return setItem.call(this,key,value);
+            };
+        })();""" % json.dumps(json.dumps(data,ensure_ascii=False,separators=(',',':'))))
+        pending=[]
+        page.route('**/catalog.json',lambda route:pending.append(route))
+        with page.expect_request('**/catalog.json'):
+            page.goto(base,wait_until='domcontentloaded')
+        expect(page.locator('#apps button')).to_have_count(4,timeout=2000)
+        expect(page.locator('#catalog-status')).to_contain_text('保持済み一覧')
+        assert len(pending)==1
+        tile=page.locator('[data-alias=tarot]')
+        tile.evaluate('el=>window.cachedTile=el')
+        tile.focus()
+        pending.pop().fulfill(status=200,json=data)
+        page.wait_for_function('!refreshing')
+        expect(page.locator('#catalog-status')).not_to_contain_text('保持済み一覧')
+        assert page.evaluate('window.catalogWrites')==0
+        assert tile.evaluate('el=>el===window.cachedTile&&document.activeElement===el')
+        # Subsequent successful refresh of the same content is also write-free.
+        page.unroute('**/catalog.json')
+        mock_catalog(page,data)
+        page.evaluate('refreshCatalog()')
+        assert page.evaluate('window.catalogWrites')==0
+        # A genuine newer deletion still replaces and persists the snapshot.
+        data['applications'].pop(0);data['repositories'].pop(0)
+        data['generatedAt']=(datetime.fromisoformat(data['generatedAt'])+timedelta(seconds=1)).isoformat().replace('+00:00','Z')
+        data['validUntil']=(datetime.fromisoformat(data['generatedAt'])+timedelta(days=3)).isoformat().replace('+00:00','Z')
+        page.evaluate('refreshCatalog()')
+        expect(page.locator('#apps button')).to_have_count(3)
+        assert page.evaluate('window.catalogWrites')==1
+        assert page.evaluate("JSON.parse(localStorage.getItem(CatalogRuntime.key)).applications.length")==3
+        ctx.close()
+        # The final network result still wins at equal generation on startup.
+        ctx=browser.new_context(service_workers='block')
+        page=ctx.new_page()
+        old_data=catalog_fixture()
+        mock_catalog(page,old_data)
+        page.goto(base)
+        page.wait_for_function('!refreshing')
+        equal=json.loads(json.dumps(old_data))
+        removed=equal['applications'].pop(0)['id']
+        equal['repositories'].pop(0)
+        page.unroute('**/catalog.json')
+        mock_catalog(page,equal)
+        page.reload()
+        page.wait_for_function('!refreshing')
+        expect(page.locator('#apps button')).to_have_count(3)
+        expect(page.locator('[data-app-id="'+removed+'"]')).to_have_count(0)
+        ctx.close()
+        print('PASS: cached-first startup before network, unchanged catalog zero writes, newer and equal-generation startup deletion persisted')
         # Partial publication retention is distinct from a fresh catalog generation.
         ctx=browser.new_context()
         page=ctx.new_page()
@@ -442,6 +504,7 @@ try:
                 mock_catalog(tab,older)
                 tab.goto(base)
                 expect(tab.locator('#apps button')).to_have_count(4)
+                tab.wait_for_function('!refreshing')
             page_a.unroute('**/catalog.json')
             pending=[]
             page_a.route('**/catalog.json',lambda route:pending.append(route))
