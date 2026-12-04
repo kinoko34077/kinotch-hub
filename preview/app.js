@@ -71,15 +71,21 @@ function launch(app,button){
 }
 function returnHome(){if(stage.hidden)return;backPress=null;surface.replaceChildren();stage.hidden=true;home.hidden=false;const id=sourceButton?.dataset.appId;expandHome(false);[...document.querySelectorAll('#apps button')].find(b=>b.dataset.appId===id)?.focus();sourceButton=null;}
 function clearPress(){if(press){clearTimeout(press.timer);press=null;}}
+function positionMenu(){
+  if(!menu.open||!selected)return;
+  const button=selected.button;
+  const r=button.getBoundingClientRect(), m=menu.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight;
+  menu.style.left=Math.max(12,Math.min(r.left+r.width/2-m.width/2,w-m.width-12))+'px';
+  menu.style.top=Math.max(12,Math.min(r.bottom+m.height+8<=h-12?r.bottom+8:r.top-m.height-8,h-m.height-12))+'px';
+}
+window.addEventListener('resize',positionMenu);
 function showMenu(app,button){
   app=currentApp(app);if(menu.open||!app)return;
   clearPress();selected={app,button};button.setAttribute('aria-expanded','true');
   menuTitle.textContent=app.title;menuNote.textContent=app.note;browserLink.href=appUrl(app);openButton.hidden=false;
   manualShare.hidden=true;feedback.textContent='';backdropPressed=false;
   menu.showModal();
-  const r=button.getBoundingClientRect(), m=menu.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight;
-  menu.style.left=Math.max(12,Math.min(r.left+r.width/2-m.width/2,w-m.width-12))+'px';
-  menu.style.top=Math.max(12,Math.min(r.bottom+m.height+8<=h-12?r.bottom+8:r.top-m.height-8,h-m.height-12))+'px';
+  positionMenu();
   openButton.focus();
 }
 function closeMenu(restoreFocus=true){

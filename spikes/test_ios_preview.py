@@ -105,6 +105,30 @@ def verify_mobile_matrix(browser, engine):
             bounds(page.locator('#app-menu'))
             page.locator('#menu-cancel').tap()
             expect(page.locator('#app-menu')).to_be_hidden()
+            # Keep a menu open while a wide viewport becomes narrow.
+            # Select the rightmost visible tile so stale x coordinates fail.
+            page.set_viewport_size({'width':height,'height':width})
+            tile_id=page.locator('#apps button').evaluate_all("""tiles=>tiles
+                .filter(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})
+                .sort((a,b)=>b.getBoundingClientRect().right-a.getBoundingClientRect().right)[0].dataset.appId""")
+            wide_tile=page.locator('[data-app-id="'+tile_id+'"]')
+            wide_tile.click(button='right')
+            title=page.locator('#menu-title').inner_text()
+            expect(page.locator('#menu-open')).to_be_focused()
+            bounds(page.locator('#app-menu'))
+            for w,h in ((width,height),(height,width),(width,height)):
+                page.set_viewport_size({'width':w,'height':h})
+                page.wait_for_function("""() => {
+                    const m=document.querySelector('#app-menu'),r=m.getBoundingClientRect();
+                    return m.open&&r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;
+                }""")
+                bounds(page.locator('#app-menu'))
+                expect(page.locator('#menu-title')).to_have_text(title)
+                expect(page.locator('#menu-open')).to_be_focused()
+            page.locator('#menu-cancel').tap()
+            expect(page.locator('#app-menu')).to_be_hidden()
+            expect(page.locator('iframe')).to_have_count(0)
+            probe.scroll_into_view_if_needed()
             probe.tap()
             frame=page.frame_locator('iframe')
             frame.locator('#draft').fill('keep across rotation')
@@ -180,7 +204,7 @@ def verify_mobile_matrix(browser, engine):
             expect(page.locator('iframe')).to_have_count(0)
             page.set_viewport_size({'width':width,'height':height})
             grid()
-            print(f'PASS: mobile matrix {engine} {width}x{height} <-> {height}x{width}: layout, menu, tap, drag, retained input, switch, home',flush=True)
+            print(f'PASS: mobile matrix {engine} {width}x{height} <-> {height}x{width}: layout, menu resize, tap, drag, retained input, switch, home',flush=True)
         finally:
             ctx.close()
 
