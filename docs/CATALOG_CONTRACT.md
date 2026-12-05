@@ -25,7 +25,7 @@ Site Kitの公開検索・site lifecycle等と意味が一致する部分は既�
 | Application | 公開台帳 / snapshot | repoに0..Nアプリ。任意のiconUrlは既存公開アイコンの確認済みHTTPS URLであり、存在しない/取得失敗時は代替表示する。app keyは同一アプリのURL移動で変えない。repoに属する場合は repo:<repoId>:<key>、独立公開サイト用の予約形状は site:<key>（現行収集・admissionはrepo紐付きのみ）。将来対応時も公開所有根拠を明示し、Private repoの代替掲載には使わない。 |
 | CatalogSnapshot | 収集器→Hub / 更新単位 | schema version、生成時刻、鮮度目安時刻（旧validUntilフィールド）、完全な公開repo集合と確認済みアプリ。原子的に切り替える。 |
 | LaunchMethod | Hub / 実行方式 | 公開済みURLを共通方式で起動。互換性情報は方式選択にのみ使用し、個別事前許可を要求しない。 |
-| UserPreference | 端末 / 利用者設定 | お気に入り・起動履歴をHub固有のlocalStorageキーに保存。公開カタログ、起動資格、外部通信から分離。 |
+| UserPreference | 端末 / 利用者設定 | お気に入り・起動履歴・手動配置・表示形式・テーマをHub固有のlocalStorageキーに保存。公開カタログ、起動資格、外部通信から分離。 |
 | RuntimeSession | Hub / セッション | active app ID、起動世代、復帰状態、エラー状態。実行中iframeや音声等は必要時だけ保持し、破棄時の復元は対応アプリの契約に限定。 |
 
 任意categoryは確認済みappの用途表示ラベル。旧版や未設定は未分類として扱い、分類で公開性や起動資格を変更しない。
@@ -61,3 +61,5 @@ R0でsandboxed iframeを採用。管理下Pagesの同一originは保存連続性
 | HUB-12 | #9/#10 | 既存URLと独立PWAの動作に影響なし、既存repo改変なし |
 
 R0方式選択・R1契約は受入済み。独立site等の一般化は未実装の予約範囲であり、現行収録範囲とは区別する。R6では実機試験、R7では公開前後の実URL検証と初回/新規公開承認を別々に扱う。既存公開先への通常更新はdevflow #760の承認範囲で行う。
+
+#63 詳細表示は既存のadmit済みApplicationのdescription/category/canonicalUrlと参照先RepositoryのfullName/descriptionのみを利用する。説明は別の主体として表示し、不足時に推測で補完しない。データ契約v1・収集経路・起動資格は不変。

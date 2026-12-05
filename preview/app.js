@@ -6,6 +6,30 @@ const home=document.querySelector('#home'),stage=document.querySelector('#stage'
 const menu=document.querySelector('#app-menu'),menuTitle=document.querySelector('#menu-title'),menuNote=document.querySelector('#menu-note');
 const openButton=document.querySelector('#menu-open'),shareButton=document.querySelector('#menu-share'),browserLink=document.querySelector('#menu-browser');
 const manualShare=document.querySelector('#manual-share'),shareUrl=document.querySelector('#share-url'),feedback=document.querySelector('#feedback');
+const detailToggle=document.querySelector('#menu-details'),detailPanel=document.querySelector('#app-details');
+const detailName=document.querySelector('#detail-name'),detailCategory=document.querySelector('#detail-category'),detailDescription=document.querySelector('#detail-description'),detailUrl=document.querySelector('#detail-url'),detailRepo=document.querySelector('#detail-repo'),detailNoRepo=document.querySelector('#detail-no-repo'),detailRepoDescription=document.querySelector('#detail-repo-description');
+const detailsReady=!!(detailToggle&&detailPanel&&detailName&&detailCategory&&detailDescription&&detailUrl&&detailRepo&&detailNoRepo&&detailRepoDescription);
+function setDetailsOpen(open){
+  if(!detailsReady)return;
+  detailPanel.hidden=!open;detailToggle.setAttribute('aria-expanded',String(open));
+  if(open&&selected)updateDetails(selected.app);
+}
+function updateDetails(app){
+  const set=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+  set(detailName,app.title);set(detailCategory,app.category||'未分類');
+  set(detailDescription,app.description||'情報なし');
+  const url=appUrl(app);
+  if(detailUrl.href!==url)detailUrl.href=url;set(detailUrl,url);
+  detailRepo.hidden=!app.repository;detailNoRepo.hidden=!!app.repository;
+  if(app.repository){const href='https://github.com/'+app.repository;if(detailRepo.href!==href)detailRepo.href=href;set(detailRepo,app.repository);}
+  else{detailRepo.removeAttribute('href');set(detailRepo,'');}
+  set(detailRepoDescription,app.repositoryDescription||'情報なし');
+}
+if(detailsReady)detailToggle.hidden=false;
+detailToggle?.addEventListener('click',()=>{
+  if(!detailsReady||!selected||!eligible(selected.app))return;
+  setDetailsOpen(detailPanel.hidden);positionMenu();
+});
 let sourceButton=null,selected=null,press=null,blockedClick=null,backdropPressed=false;
 function currentApp(app){return app&&apps.find(a=>a.id===app.id&&a.url===app.url);}
 function eligible(app){return !!currentApp(app);}
@@ -83,14 +107,14 @@ function showMenu(app,button){
   app=currentApp(app);if(menu.open||!app||button.hidden)return;
   clearPress();selected={app,button};button.setAttribute('aria-expanded','true');
   menuTitle.textContent=app.title;menuNote.textContent=app.note;browserLink.href=appUrl(app);openButton.hidden=false;
-  manualShare.hidden=true;feedback.textContent='';backdropPressed=false;
+  manualShare.hidden=true;setDetailsOpen(false);feedback.textContent='';backdropPressed=false;
   updateFavoriteAction(app);
   menu.showModal();
   positionMenu();
   openButton.focus();
 }
 function closeMenu(restoreFocus=true){
-  const old=selected;selected=null;
+  const old=selected;selected=null;setDetailsOpen(false);
   old?.button.setAttribute('aria-expanded','false');
   if(menu.open)menu.close();
   if(restoreFocus&&!home.hidden)old?.button.focus();
@@ -101,7 +125,9 @@ menu.addEventListener('pointerdown',e=>{backdropPressed=e.target===menu;});
 menu.addEventListener('click',e=>{if(e.target===menu&&backdropPressed)closeMenu();backdropPressed=false;});
 document.querySelector('#menu-cancel').addEventListener('click',()=>closeMenu());
 openButton.addEventListener('click',()=>{if(!selected||!eligible(selected.app))return;const {app,button}=selected;closeMenu(false);launch(app,button);});
-browserLink.addEventListener('click',e=>{if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();});
+function openSelectedInBrowser(e){if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();}
+browserLink.addEventListener('click',openSelectedInBrowser);
+detailUrl?.addEventListener('click',openSelectedInBrowser);
 shareButton.addEventListener('click',async()=>{
   if(!selected||!eligible(selected.app)){return;}const current=selected,url=appUrl(current.app);
   if(typeof navigator.share==='function'){
@@ -122,10 +148,12 @@ const categoryOptions=document.querySelector('#app-categories');
 const manualTools=document.querySelector('#manual-tools'),manualEdit=document.querySelector('#manual-edit'),manualSave=document.querySelector('#manual-save'),manualCancel=document.querySelector('#manual-cancel'),manualReset=document.querySelector('#manual-reset'),manualHelp=document.querySelector('#manual-help');
 const manualReady=!!(organizationReady&&manualTools&&manualEdit&&manualSave&&manualCancel&&manualReset&&manualHelp&&sortControl.querySelector('option[value="manual"]'));
 let manualDraft=null,manualSelectedId=null,manualDrag=null;
-const layoutToggle=document.querySelector('#layout-toggle');
+const layoutToggle=document.querySelector('#layout-toggle'),themeToggle=document.querySelector('#theme-toggle');
+const themeModes=['dark','light','system'],themeLabels={dark:'ダーク',light:'ライト',system:'OS連動'},themeIcons={dark:'☾',light:'☀',system:'◐'};
+const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 const preferencesKey='kinotch-hub.preferences.v1';
 const validPreferenceId=id=>typeof id==='string'&&id.length<=256&&/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(id);
-function emptyPreferences(){return {favorites:new Set(),history:new Map(),manualOrder:[],manualActive:false,layout:'grid'};}
+function emptyPreferences(){return {favorites:new Set(),history:new Map(),manualOrder:[],manualActive:false,layout:'grid',theme:'dark'};}
 function decodePreferences(raw){
   const p=emptyPreferences();
   try{
@@ -136,6 +164,7 @@ function decodePreferences(raw){
     if(Array.isArray(value.manualOrder))p.manualOrder=[...new Set(value.manualOrder.slice(0,4000).filter(validPreferenceId))];
     p.manualActive=value.manualActive===true;
     p.layout=value.layout==='list'?'list':'grid';
+    p.theme=themeModes.includes(value.theme)?value.theme:'dark';
     if(Array.isArray(value.history))for(const pair of value.history.slice(0,4000)){
       if(Array.isArray(pair)&&pair.length===2&&validPreferenceId(pair[0])&&Number.isSafeInteger(pair[1])&&pair[1]>0&&!p.history.has(pair[0]))p.history.set(pair[0],pair[1]);
     }
@@ -151,7 +180,7 @@ function refreshPreferences(){
   }catch{}
 }
 function savePreferences(){
-  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history],manualOrder:preferences.manualOrder,manualActive:preferences.manualActive,layout:preferences.layout});
+  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history],manualOrder:preferences.manualOrder,manualActive:preferences.manualActive,layout:preferences.layout,theme:preferences.theme});
   try{localStorage.setItem(preferencesKey,raw);lastPreferenceRaw=raw;}
   catch{feedback.textContent='端末に保存できません。この画面内でのみ保持します';}
 }
@@ -284,6 +313,9 @@ function createTile(app){
   for(const name of ['pointercancel','lostpointercapture'])button.addEventListener(name,e=>{
     if(manualDrag?.button===button&&manualDrag.id===e.pointerId)clearManualDrag();
   });
+  // A completed tile long press opens a modal before touchend.
+  // Cancel its compatibility click so releasing the original touch cannot activate a menu item.
+  button.addEventListener('touchend',e=>{if(menu.open&&blockedClick===button&&e.cancelable)e.preventDefault();},{passive:false});
   button.addEventListener('contextmenu',e=>{e.preventDefault();clearPress();blockedClick=button;if(manualDraft===null)showMenu(app,button);});
   button.addEventListener('keydown',e=>{
     if(manualDraft!==null){
@@ -308,8 +340,14 @@ function updateLayout(){
   layoutToggle.setAttribute('aria-pressed',String(list));
   layoutToggle.textContent=list?'▦ グリッド':'☰ リスト';
 }
+function applyTheme(){
+  const mode=preferences.theme,effective=mode==='system'?(systemTheme.matches?'dark':'light'):mode;
+  document.documentElement.dataset.theme=effective;
+  document.querySelector('meta[name="theme-color"]').content=effective==='dark'?'#111827':'#f0f4fa';
+  if(themeToggle){themeToggle.hidden=false;themeToggle.dataset.mode=mode;themeToggle.textContent=themeIcons[mode];themeToggle.setAttribute('aria-label','現在 '+themeLabels[mode]+'。押すと表示モードを切替');themeToggle.title='現在: '+themeLabels[mode];}
+}
 function renderApps(){
-  updateViewCategories();updateManualControls();updateLayout();
+  applyTheme();updateViewCategories();updateManualControls();updateLayout();
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
@@ -353,10 +391,11 @@ function renderApps(){
     const app=currentApp(selected.app);
     if(!app||next.get(app.id).button.hidden){closeMenu(false);if(!home.hidden)(visible[0]||searchInput||document.querySelector('#catalog-retry')).focus({preventScroll:true});}
     else{
-      const reposition=changed||selected.app.note!==app.note;
+      const reposition=changed||selected.app.note!==app.note||(detailsReady&&!detailPanel.hidden&&(selected.app.description!==app.description||selected.app.category!==app.category||selected.app.repository!==app.repository||selected.app.repositoryDescription!==app.repositoryDescription));
       selected.button.setAttribute('aria-expanded','false');
       selected.app=app;selected.button=next.get(app.id).button;selected.button.setAttribute('aria-expanded','true');
       menuTitle.textContent=app.title;menuNote.textContent=app.note;updateFavoriteAction(app);
+      if(detailsReady&&!detailPanel.hidden)updateDetails(app);
       if(reposition)positionMenu();
     }
   }
@@ -421,6 +460,10 @@ if(searchInput&&searchClear&&searchStatus){
 if(organizationReady){
   refreshPreferences();organization.hidden=false;historyReset.hidden=false;
   viewControl.addEventListener('change',renderApps);
+  themeToggle?.addEventListener('click',()=>{
+    refreshPreferences();preferences.theme=themeModes[(themeModes.indexOf(preferences.theme)+1)%themeModes.length];savePreferences();applyTheme();
+  });
+  systemTheme.addEventListener?.('change',()=>{if(preferences.theme==='system')applyTheme();});
   layoutToggle?.addEventListener('click',()=>{
     if(manualDraft!==null)return;
     clearPress();refreshPreferences();
@@ -456,7 +499,7 @@ if(organizationReady){
   });
   window.addEventListener('storage',e=>{
     if(e.key!==preferencesKey&&e.key!==null)return;
-    refreshPreferences();if(!home.hidden)renderApps();
+    refreshPreferences();applyTheme();if(!home.hidden)renderApps();
   });
 }
 renderApps();refreshCatalog();
