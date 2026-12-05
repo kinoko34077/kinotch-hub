@@ -45,8 +45,12 @@ def verify_share_diagnostic(browser, engine):
           window.shareCalls=[]; window.shareAllowed=true; window.shareError='';
           Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>window.shareAllowed});
           Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
-            window.shareCalls.push({keys:Object.keys(data).sort(),url:data.url,title:data.title??null,
-              files:(data.files||[]).map(file=>({name:file.name,type:file.type,size:file.size}))});
+            const files=await Promise.all((data.files||[]).map(async file=>{
+              const bytes=new Uint8Array(await file.arrayBuffer());
+              return {name:file.name,type:file.type,size:file.size,header:Array.from(bytes.slice(0,30))};
+            }));
+            window.shareCalls.push({keys:Object.keys(data).sort(),url:data.url??null,
+              text:data.text??null,title:data.title??null,files});
             if(window.shareError)throw new DOMException('test',window.shareError);
           }});
         })()""")
@@ -54,22 +58,52 @@ def verify_share_diagnostic(browser, engine):
         page.locator('#share-preview-test').click()
         expect(page).to_have_url(base+'share-test.html')
         expect(page.locator('#image-status')).to_have_text('添付用PNG準備完了')
+        expect(page.locator('#format-status')).to_have_text('JPEG準備完了 ／ ICO準備完了')
         expect(page.locator('#native-link')).to_have_attribute('href',target)
-        for mode in ['title-url','url','file-url']:
+        modes=[
+            ('title-url','A',target,None,'5D Gomoku',None),
+            ('url','B',target,None,None,None),
+            ('file-url','C',target,None,None,'png'),
+            ('text','E',None,target,None,None),
+            ('text-png','F',None,target,None,'png'),
+            ('png','G',None,None,None,'png'),
+            ('jpeg','H',None,None,None,'jpeg'),
+            ('ico','I',None,None,None,'ico'),
+            ('title-text-png','J',None,target,'5D Gomoku','png'),
+            ('url-jpeg','K',target,None,None,'jpeg'),
+            ('url-ico','L',target,None,None,'ico'),
+        ]
+        for i,(mode,label,u,t,title,fmt) in enumerate(modes):
             page.locator('[data-share-case="'+mode+'"]').click()
-        calls=page.evaluate('window.shareCalls')
-        assert calls==[
-            dict(keys=['title','url'],url=target,title='5D Gomoku',files=[]),
-            dict(keys=['url'],url=target,title=None,files=[]),
-            dict(keys=['files','url'],url=target,title=None,files=[dict(name='5D-Gomoku.png',type='image/png',size=len(png))])
-        ],calls
+            expect(page.locator('#share-result')).to_have_text(label+'：共有API完了（画像表示は目視で判定）')
+            calls=page.evaluate('window.shareCalls')
+            assert len(calls)==i+1,calls
+            call=calls[-1]
+            keys=sorted(key for key,value in [('url',u),('text',t),('title',title),('files',fmt)] if value is not None)
+            assert (call['keys'],call['url'],call['text'],call['title'])==(keys,u,t,title),call
+            assert len(call['files'])==int(fmt is not None),call
+            if fmt:
+                f=call['files'][0]
+                header=bytes(f['header'])
+                assert f['size']>0
+                if fmt=='png':
+                    assert (f['name'],f['type'],f['size'],header)==('5D-Gomoku.png','image/png',len(png),png[:30]),f
+                elif fmt=='jpeg':
+                    assert (f['name'],f['type'])==('5D-Gomoku.jpg','image/jpeg') and header[:3]==b'\xff\xd8\xff',f
+                else:
+                    assert (f['name'],f['type'])==('5D-Gomoku.ico','image/x-icon'),f
+                    assert header[:14]==bytes([0,0,1,0,1,0,0,0,0,0,1,0,32,0]),f
+                    assert int.from_bytes(header[14:18],'little')==f['size']-22,f
+                    assert int.from_bytes(header[18:22],'little')==22 and header[22:]==png[:8],f
         page.evaluate("window.shareError='AbortError'")
         page.locator('[data-share-case="url"]').click()
         expect(page.locator('#share-result')).to_have_text('B：取消')
         page.evaluate("window.shareAllowed=false")
         page.locator('[data-share-case="file-url"]').click()
         expect(page.locator('#share-result')).to_have_text('C：このデータ形式は共有非対応')
-        assert page.evaluate('window.shareCalls.length')==4
+        page.locator('[data-share-case="ico"]').click()
+        expect(page.locator('#share-result')).to_have_text('I：このデータ形式は共有非対応')
+        assert page.evaluate('window.shareCalls.length')==len(modes)+1
         page.evaluate("Object.defineProperty(navigator,'share',{configurable:true,value:undefined})")
         page.locator('[data-share-case="url"]').click()
         expect(page.locator('#share-result')).to_have_text('B：Web Share API非対応')
@@ -77,11 +111,14 @@ def verify_share_diagnostic(browser, engine):
         page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=404,body='missing'))
         page.reload()
         expect(page.locator('#image-status')).to_contain_text('PNG取得失敗')
-        expect(page.locator('[data-share-case="file-url"]')).to_be_disabled()
-        expect(page.locator('[data-share-case="url"]')).to_be_enabled()
+        expect(page.locator('#format-status')).to_have_text('JPEG・ICO準備不可：元画像なし')
+        for mode in ['file-url','text-png','png','jpeg','ico','title-text-png','url-jpeg','url-ico']:
+            expect(page.locator('[data-share-case="'+mode+'"]')).to_be_disabled()
+        for mode in ['title-url','url','text']:
+            expect(page.locator('[data-share-case="'+mode+'"]')).to_be_enabled()
         page.get_by_role('link',name='Hubへ戻る').click()
         expect(page).to_have_url(base)
-        print('PASS: '+engine+' share diagnostic navigation, three exact payloads, native link, cancel, unsupported and PNG failure (OS sheet not observed)')
+        print('PASS: '+engine+' share diagnostic navigation, eleven exact payloads, PNG/JPEG/ICO headers, native link, cancel, unsupported and PNG failure (OS sheet not observed)')
     finally:
         ctx.close()
 
