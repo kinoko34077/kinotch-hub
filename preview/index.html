@@ -27,16 +27,18 @@
 <details><summary>使い方</summary><p>Safariの共有メニューから「ホーム画面に追加」。ホーム画面から起動し、アプリを選択してください。画面端の取っ手を内側へスライド（またはタップ）してホームボタンを表示します。取っ手は上下に移動でき、反対側まで長くドラッグすると左右端を切り替えられます。キーボードではShift+F10でもメニューを開けます。</p><p>Hub内で動作しない場合はホームに戻り、アプリの操作メニューからブラウザで開けます。</p><button id="history-reset" type="button" hidden disabled>起動履歴を消去</button></details>
 </main>
 <dialog id="app-menu" aria-labelledby="menu-title"><div class="menu-inner">
-<h2 id="menu-title"></h2><p id="menu-note"></p>
+<section class="context-preview" id="context-preview" aria-label="アプリ情報">
+<div class="context-heading"><span id="detail-icon" aria-hidden="true"></span><div class="context-heading-text"><h2 id="menu-title"></h2><p id="menu-note"></p><p id="detail-category" class="context-category" hidden></p></div></div>
+<div id="app-details" hidden><p id="detail-description"></p><div class="context-links"><a id="detail-url" target="_blank" rel="noopener noreferrer"></a><a id="detail-repo" target="_blank" rel="noopener noreferrer" hidden></a></div></div>
+</section>
+<div class="context-actions" id="context-actions" aria-label="アプリ操作">
 <button id="menu-open" type="button"><span>開く</span><span aria-hidden="true">↗</span></button>
 <button id="menu-favorite" type="button" hidden>お気に入りに追加</button>
 <button id="menu-share" type="button"><span>共有</span><span aria-hidden="true">⇧</span></button>
 <a id="menu-browser" target="_blank" rel="noopener noreferrer"><span>ブラウザで開く</span><span aria-hidden="true">↗</span></a>
-<button id="menu-details" type="button" aria-expanded="false" aria-controls="app-details" hidden><span>アプリ詳細</span><span aria-hidden="true">⌄</span></button>
-<div id="app-details" hidden><dl><dt>名称</dt><dd id="detail-name"></dd><dt>用途別カテゴリ</dt><dd id="detail-category"></dd><dt>アプリ説明</dt><dd id="detail-description"></dd><dt>公開URL</dt><dd><a id="detail-url" target="_blank" rel="noopener noreferrer"></a></dd><dt>公開リポジトリ</dt><dd><a id="detail-repo" target="_blank" rel="noopener noreferrer" hidden></a><span id="detail-no-repo">情報なし</span></dd><dt>リポジトリ説明</dt><dd id="detail-repo-description"></dd></dl></div>
 <div id="manual-share" hidden><label for="share-url">リンクをコピー</label><input id="share-url" readonly></div>
 <button id="menu-cancel" type="button">キャンセル</button>
-</div></dialog>
+</div></div></dialog>
 <section id="stage" hidden aria-label="起動中のアプリ"><div id="surface"></div><div id="home-dock" data-side="right"><button id="back" type="button" hidden aria-label="Hubへ戻る" title="Hubへ戻る">⌂</button><button id="home-handle" type="button" aria-controls="back" aria-expanded="false" aria-label="ホーム操作を展開" title="横にスライドして展開・上下に移動">‹</button></div></section>
 <script src="catalog-runtime.js" defer></script>
 <script src="app.js" defer></script></body></html>

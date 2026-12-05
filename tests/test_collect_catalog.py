@@ -50,6 +50,28 @@ class CatalogTests(unittest.TestCase):
             for bad in ([],{'bad':'text'},{'repo:1:main':None},{'repo:1:main':'  '},{'repo:1:main':' x'},{'repo:1:main':'\x00'}):
                 path.write_text(json.dumps(bad),encoding='utf-8')
                 with self.subTest(bad=bad),self.assertRaises(c.CatalogError):c.load_categories(path)
+    def test_public_descriptions_and_curated_purpose(self):
+        base=c.PAGES+'/example/'
+        def get(url,kind):
+            if url==base and kind=='html':
+                return b'<head><meta name="application-name" content="App"><meta name="description" content="Public description"><meta property="og:description" content="Secondary"></head><body><meta name="description" content="Ignore body"></body>'
+            return None
+        data=c.collect([],one_page([repo()]),get,NOW)
+        self.assertEqual(data['applications'][0]['description'],'Public description')
+        self.assertNotIn('description',data['repositories'][0])
+        projected=c.collect([],one_page([repo(),repo(2,'unpublished',False)]),get,NOW,descriptions={'repo:1:main':'Curated purpose','repo:2:main':'Must not admit'})
+        self.assertEqual(len(projected['applications']),1)
+        self.assertEqual(projected['applications'][0]['description'],'Curated purpose')
+        self.assertEqual(data['applications'][0]['description'],'Public description')
+        self.assertEqual(len(c.load_descriptions()),24)
+        for bad in ('', ' ', '\x00', '\ud800', 'a'*301, 1, None):
+            self.assertIsNone(c.description_text(bad))
+        metadata=c.html_metadata(b'<head><meta name="description" content=" "><meta property="og:description" content="OG"></head>')
+        app={};c.apply_description(app,metadata,{'description':'Manifest'})
+        self.assertEqual(app['description'],'OG')
+        app={};c.apply_description(app,c.html_metadata(b'<head></head>'),{'description':'Manifest'})
+        self.assertEqual(app['description'],'Manifest')
+
     def test_rename_identity_and_add_without_ui(self):
         a=c.collect([],one_page([repo(name='new')]),app_get(c.PAGES+'/new/'),NOW)
         self.assertEqual(a['applications'][0]['id'],'repo:1:main')

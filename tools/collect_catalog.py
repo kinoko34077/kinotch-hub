@@ -254,9 +254,19 @@ class PublicationMetadata(HTMLParser):
         self.href = None
         self.app_name = None
         self.icons = []
+        self.in_head = False
+        self.description = None
+        self.og_description = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == 'head':
+            self.in_head = True
+        if self.in_head and tag == 'meta':
+            if (a.get('name') or '').lower() == 'description' and self.description is None:
+                self.description = description_text(a.get('content'))
+            if (a.get('property') or '').lower() == 'og:description' and self.og_description is None:
+                self.og_description = description_text(a.get('content'))
         if tag == 'meta' and (a.get('name') or '').lower() == 'application-name' and self.app_name is None:
             self.app_name = a.get('content')
         if tag == 'link':
@@ -265,6 +275,26 @@ class PublicationMetadata(HTMLParser):
                 self.href = a.get('href')
             if ('icon' in rel or 'apple-touch-icon' in rel) and a.get('href') and len(self.icons) < 8:
                 self.icons.append(a['href'])
+
+    def handle_endtag(self, tag):
+        if tag == 'head':
+            self.in_head = False
+
+
+def description_text(value):
+    # Short explicitly public text, never raw API records/HTML, URLs or authority.
+    if not isinstance(value, str) or any((ord(c) < 32 and c not in '\t\r\n') or 0xD800 <= ord(c) <= 0xDFFF for c in value):
+        return None
+    value = ' '.join(value.split())
+    if not 0 < len(value) <= 300 or not any(c != '\ufeff' and not c.isspace() for c in value):
+        return None
+    return value
+
+
+def apply_description(app, metadata, manifest=None):
+    value = metadata.description or metadata.og_description or description_text((manifest or {}).get('description'))
+    if value:
+        app['description'] = value
 
 
 def title_text(value):
@@ -349,6 +379,7 @@ def manifest_app(base, html, get):
     if not title:
         return None
     app = {'title': title, 'canonicalUrl': base, 'kind': 'application'}
+    apply_description(app, metadata, icons_manifest)
     icon = manifest_icon(base, icons_manifest, link, get) or html_icon(base, metadata, get, page_url=page_url)
     if icon:
         app['iconUrl'] = icon
@@ -378,6 +409,8 @@ def curated_app(definition, base, url, get):
     if html is None:
         return None
     app = {'title': title, 'canonicalUrl': url, 'kind': kind}
+    metadata = html_metadata(html)
+    manifest = None
     icon = definition.get('icon')
     if icon:
         icon = safe_url(icon, base)
@@ -386,7 +419,6 @@ def curated_app(definition, base, url, get):
         if icon_available(icon, get):
             app['iconUrl'] = icon
     if 'iconUrl' not in app:
-        metadata = html_metadata(html)
         page_url = getattr(html, 'url', url)
         icon = html_icon(base, metadata, get, page_url=page_url)
         if not icon:
@@ -399,6 +431,7 @@ def curated_app(definition, base, url, get):
             icon = manifest_icon(base, manifest, link, get)
         if icon:
             app['iconUrl'] = icon
+    apply_description(app, metadata, manifest)
     return app
 
 
@@ -523,7 +556,21 @@ def load_categories(path=ROOT / 'catalog/app-categories.json'):
     return data
 
 
-def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None, categories=None):
+def load_descriptions(path=ROOT / 'catalog/app-descriptions.json'):
+    """Curated public purpose summaries, keyed by app identity, not admission."""
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        raise CatalogError('INVALID_APP_DESCRIPTIONS') from None
+    if not isinstance(data, dict) or any(
+            not re.fullmatch(r'repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*', ident)
+            or not isinstance(value, str) or description_text(value) != value
+            for ident, value in data.items()):
+        raise CatalogError('INVALID_APP_DESCRIPTIONS')
+    return data
+
+
+def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None, categories=None, descriptions=None):
     if previous is not None:
         validate_snapshot(previous)
     now = now or datetime.now(timezone.utc)
@@ -540,6 +587,12 @@ def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=No
             label = title_text(categories.get(app['id']))
             if label:
                 app['category'] = label
+    if descriptions is not None:
+        apps = [dict(app) for app in apps]
+        for app in apps:
+            value = description_text(descriptions.get(app['id']))
+            if value:
+                app['description'] = value
     # The generation clock is after observations in live mode.
     generated = max(now, datetime.now(timezone.utc)) if get_page is get_api_page else now
     data = {'schemaVersion': 1, 'generatedAt': stamp(generated),
@@ -584,9 +637,9 @@ def read_previous():
     return previous
 
 
-def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None, categories=None):
+def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None, categories=None, descriptions=None):
     try:
-        return collect(definitions, get_page, get, now, previous, categories), False
+        return collect(definitions, get_page, get, now, previous, categories, descriptions), False
     except (ProbeUnavailable, MappedReadError):
         # Network/pagination failure is not an empty public list. Do not
         # fallback on integrity or explicit non-public repository errors.
@@ -610,7 +663,7 @@ def main():
     try:
         definitions = json.loads((ROOT / 'catalog/public-apps.json').read_text(encoding='utf-8'))
         previous = read_previous()
-        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good, categories=load_categories())
+        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good, categories=load_categories(), descriptions=load_descriptions())
         write_atomic(args.output, data)
     except CatalogError as error:
         parser.exit(1, 'Public catalog collection incomplete or invalid (' + str(error) + '); no new snapshot written.\n')
