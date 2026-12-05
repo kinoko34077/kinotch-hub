@@ -41,7 +41,7 @@ def verify_share_diagnostic(browser, engine):
         target='https://kinoko34077.github.io/Gomoku-5D/'
         png=(ROOT/'preview/icon-512.png').read_bytes()
         page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=200,body=png,content_type='image/png'))
-        ctx.add_init_script("""() => {
+        ctx.add_init_script("""(() => {
           window.shareCalls=[]; window.shareAllowed=true; window.shareError='';
           Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>window.shareAllowed});
           Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
@@ -49,7 +49,7 @@ def verify_share_diagnostic(browser, engine):
               files:(data.files||[]).map(file=>({name:file.name,type:file.type,size:file.size}))});
             if(window.shareError)throw new DOMException('test',window.shareError);
           }});
-        }""")
+        })()""")
         page.goto(base)
         page.locator('#share-preview-test').click()
         expect(page).to_have_url(base+'share-test.html')

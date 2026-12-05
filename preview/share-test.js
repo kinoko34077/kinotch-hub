@@ -28,7 +28,7 @@ for(const button of buttons)button.addEventListener('click',async()=>{
   const label=mode==='title-url'?'A':mode==='url'?'B':'C';
   if(!payload)return;
   if(typeof navigator.share!=='function'){result.textContent=label+'：Web Share API非対応';return;}
-  if(typeof navigator.canShare==='function'&&!navigator.canShare(payload)){result.textContent=label+'：このデータ形式は共有非対応';return;}
+  if(mode==='file-url'&&typeof navigator.canShare==='function'&&!navigator.canShare(payload)){result.textContent=label+'：このデータ形式は共有非対応';return;}
   busy=true;updateButtons();result.textContent=label+'：共有呼出中';
   try{
     await navigator.share(payload);
