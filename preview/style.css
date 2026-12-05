@@ -72,3 +72,12 @@ details{font-size:.76rem;color:#c5cfdf;margin:0 4px}summary{cursor:pointer}detai
 /* Expanded handle sits inward of the home button so outward swipes have travel. */
 #home-dock[data-side=right][data-expanded=true]{flex-direction:row-reverse}
 #home-dock[data-side=left][data-expanded=true]{flex-direction:row}
+
+/* One DOM and one interaction contract, two visual layouts. */
+#layout-toggle{min-height:44px;flex-shrink:0;border:1px solid #ffffff38;border-radius:12px;background:#26364e;color:#f5f7fb;padding:8px 12px;font-size:.82rem}
+#layout-toggle:disabled{opacity:.5;cursor:default}
+.apps[data-list]{grid-template-columns:minmax(0,1fr);gap:6px}
+.apps[data-list] .tile{flex-direction:row;text-align:left;gap:12px;min-height:64px;padding:8px 12px;border-radius:12px;background:#ffffff0c;border:1px solid #ffffff18}
+.apps[data-list] .app-icon{width:46px;flex:0 0 46px}
+.apps[data-list] .app-icon .glyph{font-size:24px}
+.apps[data-list] .app-name{text-align:left;font-size:.95rem}

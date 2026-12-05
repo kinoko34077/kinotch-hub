@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
 <title>KiNoTch. Hub</title></head>
 <body><main id="home">
-<header><div><h1>KiNoTch<span class="dot">.</span> Hub</h1></div></header>
+<header><div><h1>KiNoTch<span class="dot">.</span> Hub</h1></div><button id="layout-toggle" type="button" aria-label="リスト表示" aria-pressed="false" hidden>☰ リスト</button></header>
 <div id="app-search" hidden><input id="app-query" type="search" aria-label="アプリを検索" placeholder="アプリを検索" autocomplete="off" spellcheck="false"><button id="search-clear" type="button" disabled>解除</button></div>
 <div id="app-organization" hidden><select id="app-view" aria-label="表示するアプリ"><option value="all">すべて</option><option value="favorites">お気に入り</option><option value="recent">最近開いた</option><optgroup id="app-categories" label="用途別カテゴリ" hidden></optgroup></select><select id="app-sort" aria-label="並び順"><option value="name">名前順</option><option value="recent">最近開いた順</option><option value="frequency">起動回数順</option><option value="manual">手動配置</option></select></div>
 <div id="manual-tools" hidden><button id="manual-edit" type="button">配置を編集</button><button id="manual-save" type="button" hidden>保存</button><button id="manual-cancel" type="button" hidden>取消</button><button id="manual-reset" type="button" hidden>初期順に戻す</button><p id="manual-help" hidden></p></div>
