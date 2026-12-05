@@ -569,10 +569,10 @@ try:
             installed({waitUntil:p=>{done=p}});
             await done;return result;
         }""",sw)
-        assert len(requests)==8 and len({url for url,_ in requests})==8
+        assert len(requests)==11 and len({url for url,_ in requests})==11
         assert all(url.startswith('https://example.test/hub/') and mode=='reload' for url,mode in requests)
         install_page.close()
-        print('PASS: all eight shell precache requests bypass browser HTTP cache on install')
+        print('PASS: all eleven shell precache requests bypass browser HTTP cache on install')
         for viewport in ({'width':390,'height':844},{'width':844,'height':390}):
             page = browser.new_page(viewport=viewport)
             page.route('https://**/*',lambda route:route.fulfill(status=200,body='<h1>Mock external candidate</h1>',content_type='text/html'))
@@ -617,6 +617,13 @@ try:
             assert page.locator('iframe').count()==0
             manifest=page.request.get(base+'manifest.webmanifest').json()
             assert manifest['scope']=='./' and manifest['start_url']=='./' and manifest['display']=='standalone'
+            assert page.locator('link[rel="apple-touch-icon"]').get_attribute('href')=='./apple-touch-icon.png'
+            assert {(i['src'],i['sizes']) for i in manifest['icons']}=={('./icon.svg','any'),('./icon-192.png','192x192'),('./icon-512.png','512x512')}
+            for name,size in [('apple-touch-icon.png',180),('icon-192.png',192),('icon-512.png',512)]:
+                response=page.request.get(base+name)
+                assert response.ok and response.headers['content-type'].split(';')[0]=='image/png'
+                raw=response.body()
+                assert raw[:8]==b'\x89PNG\r\n\x1a\n' and int.from_bytes(raw[16:20],'big')==size and int.from_bytes(raw[20:24],'big')==size
             page.locator('[data-app-id=probe]').click()
             frame=page.frame_locator('iframe')
             frame.locator('#draft').fill('test')
@@ -1056,7 +1063,7 @@ try:
                 return route.fulfill(status=200,json=data)
             if url.startswith(prod):
                 name=url[len(prod):].split('?')[0].split('#')[0] or 'index.html'
-                if name in ('index.html','app.js','catalog-runtime.js','style.css','fixture.html','manifest.webmanifest','icon.svg'):
+                if name in ('index.html','app.js','catalog-runtime.js','style.css','fixture.html','manifest.webmanifest','icon.svg','apple-touch-icon.png','icon-192.png','icon-512.png'):
                     return route.fulfill(path=str(ROOT/'preview'/name))
                 return route.abort()
             if url in ('https://kinoko34077.github.io/new-app/%E9%9F%B3.html?mode=dark','https://standby-display.kinotch.workers.dev/'):
