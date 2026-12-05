@@ -1,4 +1,5 @@
 {
+  "publicBaseUrl": "https://kinoko34077.github.io/kinotch-hub/",
   "apps": [
     {
       "entry": "index.html",
