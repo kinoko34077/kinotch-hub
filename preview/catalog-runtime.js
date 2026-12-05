@@ -71,7 +71,7 @@ const CatalogRuntime=(()=>{
       if(time(a.publication.observedAt)<time(r.observedAt))held++;
       const p=appearance[a.id];
       const item=Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
-        category:validTitle(a.category)?a.category.trim():undefined,note:''});
+        category:validTitle(a.category)?a.category.trim():undefined,description:typeof a.description==='string'?a.description.trim().slice(0,2000):'',repository:r.fullName,repositoryDescription:typeof r.description==='string'?r.description.trim().slice(0,2000):'',note:''});
       if(!external&&a.publication.basis==='github-pages')managedPages.add(item);
       if(external&&a.publication.basis==='public-deployment')managedExternal.add(item);
       items.push(item);

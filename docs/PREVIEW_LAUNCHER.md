@@ -19,3 +19,6 @@ Owner: #6。上位 #1、公開受入 #10。R3の必須範囲は受入済み。�
 - 端の取っ手は通常折畳み、内向き横スライド/タップで展開、外向き横スライド/再タップで折畳み。上下ドラッグで位置変更、画面幅の55%を超す内向きドラッグで反対端へ移動（初期の調整可能な実装値）。取っ手のみpointer capture、iframe全面overlayなし。キーボードでは取っ手をEnter/Spaceで開閉、左右矢印で端切替、Escapeでホーム復帰。折畳み/移動はiframeを再生成しない。HermitのFrameless Modeの端操作を参照（https://hermit.chimbori.com/features/frameless ）。iOS実機のOSジェスチャーとの競合は別途確認。
 
 - #71の比較ページ（share-test.html）は再検証用の直接URLとして保持するが、通常のホームからの診断リンクは撤去する。各アプリのAPP-ICON-1画像契約は変更しない。
+
+- #63 テーマは既定darkを維持し、ヘッダーの外観ボタンでdark→light→systemを切替。preferences v1の任意theme（不正/欠損はdark）に保存、保存不能時は画面内保持。systemはOSの色設定変更に追従。Hubの色tokenとtheme-colorにのみ適用し、起動先iframeの内容・権限・テーマは変更しない。Site Kitのsystem/light/dark語彙を採用、未受入のcore/demoや未提供のtheme runtimeを複製しない。
+- #63 アプリ詳細は既存操作dialog内の展開欄。名称・用途別カテゴリ・app説明・対象公開URL・確認済みrepoとrepo説明を区別して表示。不足は未分類/情報なし。既存catalogのadmit済み項目のみ、説明はテキストとして最大2000 UTF-16 code units、外部取得なし。共有・通常起動は直接操作、詳細への遷移を強制しない。カタログ更新時は同一対象の詳細を更新し、消失/URL変更時は既存メニュー閉鎖とフォーカス復帰。

@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="style.css">
 <title>KiNoTch. Hub</title></head>
 <body><main id="home">
-<header><div><h1>KiNoTch<span class="dot">.</span> Hub</h1></div><button id="layout-toggle" type="button" aria-label="リスト表示" aria-pressed="false" hidden>☰ リスト</button></header>
+<header><div><h1>KiNoTch<span class="dot">.</span> Hub</h1></div><div class="header-actions"><button id="theme-toggle" type="button" aria-label="現在 ダーク。押すと表示モードを切替" title="現在: ダーク" hidden>☾</button><button id="layout-toggle" type="button" aria-label="リスト表示" aria-pressed="false" hidden>☰ リスト</button></div></header>
 <div id="app-search" hidden><input id="app-query" type="search" aria-label="アプリを検索" placeholder="アプリを検索" autocomplete="off" spellcheck="false"><button id="search-clear" type="button" disabled>解除</button></div>
 <div id="app-organization" hidden><select id="app-view" aria-label="表示するアプリ"><option value="all">すべて</option><option value="favorites">お気に入り</option><option value="recent">最近開いた</option><optgroup id="app-categories" label="用途別カテゴリ" hidden></optgroup></select><select id="app-sort" aria-label="並び順"><option value="name">名前順</option><option value="recent">最近開いた順</option><option value="frequency">起動回数順</option><option value="manual">手動配置</option></select></div>
 <div id="manual-tools" hidden><button id="manual-edit" type="button">配置を編集</button><button id="manual-save" type="button" hidden>保存</button><button id="manual-cancel" type="button" hidden>取消</button><button id="manual-reset" type="button" hidden>初期順に戻す</button><p id="manual-help" hidden></p></div>
@@ -32,6 +32,8 @@
 <button id="menu-favorite" type="button" hidden>お気に入りに追加</button>
 <button id="menu-share" type="button"><span>共有</span><span aria-hidden="true">⇧</span></button>
 <a id="menu-browser" target="_blank" rel="noopener noreferrer"><span>ブラウザで開く</span><span aria-hidden="true">↗</span></a>
+<button id="menu-details" type="button" aria-expanded="false" aria-controls="app-details"><span>アプリ詳細</span><span aria-hidden="true">⌄</span></button>
+<div id="app-details" hidden><dl><dt>名称</dt><dd id="detail-name"></dd><dt>用途別カテゴリ</dt><dd id="detail-category"></dd><dt>アプリ説明</dt><dd id="detail-description"></dd><dt>公開URL</dt><dd><a id="detail-url" target="_blank" rel="noopener noreferrer"></a></dd><dt>公開リポジトリ</dt><dd><a id="detail-repo" target="_blank" rel="noopener noreferrer" hidden></a><span id="detail-no-repo">情報なし</span></dd><dt>リポジトリ説明</dt><dd id="detail-repo-description"></dd></dl></div>
 <div id="manual-share" hidden><label for="share-url">リンクをコピー</label><input id="share-url" readonly></div>
 <button id="menu-cancel" type="button">キャンセル</button>
 </div></dialog>
