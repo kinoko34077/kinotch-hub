@@ -55,7 +55,8 @@ def verify_share_diagnostic(browser, engine):
           }});
         })()""")
         page.goto(base)
-        page.locator('#share-preview-test').click()
+        expect(page.locator('#share-preview-test')).to_have_count(0)
+        page.goto(base+'share-test.html')
         expect(page).to_have_url(base+'share-test.html')
         expect(page.locator('#image-status')).to_have_text('添付用PNG準備完了')
         expect(page.locator('#format-status')).to_have_text('JPEG準備完了 ／ ICO準備完了')
@@ -119,6 +120,57 @@ def verify_share_diagnostic(browser, engine):
         page.get_by_role('link',name='Hubへ戻る').click()
         expect(page).to_have_url(base)
         print('PASS: '+engine+' share diagnostic navigation, eleven exact payloads, PNG/JPEG/ICO headers, native link, cancel, unsupported and PNG failure (OS sheet not observed)')
+    finally:
+        ctx.close()
+
+def verify_production_share(browser, engine):
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+    try:
+        page=ctx.new_page()
+        mock_catalog(page,catalog_fixture())
+        ctx.add_init_script("""(() => {
+          window.shareCalls=[];window.copyCalls=[];window.shareError='';window.copyError=false;
+          Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+            window.shareCalls.push(data);
+            if(window.shareError)throw new DOMException('test',window.shareError);
+          }});
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{
+            window.copyCalls.push(url);if(window.copyError)throw new Error('denied');
+          }}});
+        })()""")
+        page.goto(base)
+        tarot=page.locator('[data-alias=tarot]')
+        chord=page.locator('[data-alias=chord]')
+        menu=page.locator('#app-menu')
+        share=page.locator('#menu-share')
+        first='https://kinoko34077.github.io/tarot-draw/'
+        second='https://kinoko34077.github.io/Micro-Chordbot/'
+        for tile,url in [(tarot,first),(chord,second)]:
+            tile.click(button='right')
+            share.click()
+            expect(menu).to_be_hidden()
+            assert page.evaluate('window.shareCalls.at(-1)')=={'text':url}
+        assert page.evaluate('window.copyCalls')==[]
+        page.evaluate("window.shareError='AbortError'")
+        tarot.click(button='right')
+        share.click()
+        expect(menu).to_be_visible()
+        assert page.evaluate('window.shareCalls.at(-1)')=={'text':first}
+        assert page.evaluate('window.copyCalls')==[]
+        expect(page.locator('#manual-share')).to_be_hidden()
+        page.evaluate("window.shareError='NotAllowedError'")
+        share.click()
+        expect(menu).to_be_hidden()
+        assert page.evaluate('window.copyCalls')==[first]
+        page.evaluate("window.copyError=true")
+        chord.click(button='right')
+        share.click()
+        expect(page.locator('#manual-share')).to_be_visible()
+        expect(page.locator('#share-url')).to_have_value(second)
+        expect(page.locator('#share-url')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(menu).to_be_hidden()
+        print('PASS: '+engine+' production share exact text-only URL, two apps, cancel, rejected share copy/manual fallback')
     finally:
         ctx.close()
 
@@ -687,7 +739,7 @@ try:
             page.evaluate("Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{window.shared=data}})")
             page.locator('#menu-share').click()
             page.locator('#app-menu').wait_for(state='hidden')
-            assert page.evaluate("() => window.shared.url")=='https://kinoko34077.github.io/tarot-draw/'
+            assert page.evaluate("() => window.shared")=={'text':'https://kinoko34077.github.io/tarot-draw/'}
             tile.focus()
             page.keyboard.press('Shift+F10')
             assert page.locator('#app-menu').is_visible()
@@ -1272,6 +1324,7 @@ try:
         go_home(page)
         ctx.close()
         verify_share_diagnostic(browser,'chromium')
+        verify_production_share(browser,'chromium')
         verify_organization(browser,'chromium')
         verify_manual_order(browser,'chromium')
         verify_list_layout(browser,'chromium')
@@ -1280,6 +1333,7 @@ try:
         browser.close()
         browser=p.webkit.launch()
         verify_share_diagnostic(browser,'webkit')
+        verify_production_share(browser,'webkit')
         verify_organization(browser,'webkit')
         verify_manual_order(browser,'webkit')
         verify_list_layout(browser,'webkit')

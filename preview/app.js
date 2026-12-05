@@ -105,7 +105,7 @@ browserLink.addEventListener('click',e=>{if(!selected||!eligible(selected.app)){
 shareButton.addEventListener('click',async()=>{
   if(!selected||!eligible(selected.app)){return;}const current=selected,url=appUrl(current.app);
   if(typeof navigator.share==='function'){
-    try{await navigator.share({title:current.app.title,url});if(selected===current&&menu.open)closeMenu();return;}
+    try{await navigator.share({text:url});if(selected===current&&menu.open)closeMenu();return;}
     catch(e){if(e?.name==='AbortError')return;}
   }
   try{if(!navigator.clipboard?.writeText)throw new Error('unavailable');await navigator.clipboard.writeText(url);if(selected===current&&menu.open){closeMenu();feedback.textContent='リンクをコピーしました';}}
