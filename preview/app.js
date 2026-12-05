@@ -351,8 +351,9 @@ function renderApps(){
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
-    const old=previous.get(app.id),button=old&&sameAppearance(old.app,app)?old.button:createTile(app);
-    next.set(app.id,{app,button});desired.push(button);
+    const old=previous.get(app.id),reuse=old&&sameAppearance(old.app,app);
+    const button=reuse?old.button:createTile(app);
+    next.set(app.id,{app,button,searchText:reuse?old.searchText:undefined});desired.push(button);
   }
   let changed=appList.children.length!==desired.length||desired.some((button,i)=>appList.children[i]!==button);
   if(changed){
@@ -365,15 +366,16 @@ function renderApps(){
   renderedTiles=next;
   const terms=searchTerms(),visible=[],view=viewControl?.value||'all';
   if(historyReset)historyReset.disabled=!preferences.history.size;
-  for(const {app,button} of next.values()){
-    const haystack=normalizeSearch(app.title+' '+app.url);
+  for(const entry of next.values()){
+    const {app,button}=entry;
+    const haystack=terms.length?(entry.searchText??=normalizeSearch(app.title+' '+app.url)):'';
     const favorite=preferences.favorites.has(app.id);
     button.toggleAttribute('data-favorite',favorite);
     const editable=manualDraft!==null&&validPreferenceId(app.id),chosen=editable&&manualSelectedId===app.id;
     button.toggleAttribute('data-move-selected',chosen);
-    if(editable){button.removeAttribute('aria-haspopup');button.setAttribute('aria-pressed',String(chosen));}
-    else{button.setAttribute('aria-haspopup','dialog');button.removeAttribute('aria-pressed');}
-    if(favorite)button.setAttribute('aria-label',app.title+'（お気に入り）');else button.removeAttribute('aria-label');
+    if(editable){button.removeAttribute('aria-haspopup');if(button.getAttribute('aria-pressed')!==String(chosen))button.setAttribute('aria-pressed',String(chosen));}
+    else{if(button.getAttribute('aria-haspopup')!=='dialog')button.setAttribute('aria-haspopup','dialog');button.removeAttribute('aria-pressed');}
+    if(favorite){const label=app.title+'（お気に入り）';if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);}else button.removeAttribute('aria-label');
     const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id))||
       (view.startsWith('category:')&&app.category!==view.slice('category:'.length))||
       (view==='unclassified'&&(!validPreferenceId(app.id)||!!app.category));

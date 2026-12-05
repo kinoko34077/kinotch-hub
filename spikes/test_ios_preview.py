@@ -288,6 +288,38 @@ def verify_organization(browser, engine):
         tiles=page.locator('#apps button:visible')
         expect(tiles).to_have_count(4)
         tarot.evaluate('el=>window.favoriteTile=el')
+        # Count actual search work and unchanged accessibility writes, not timing.
+        page.evaluate("""() => {
+          const targets=new Set(apps.map(a=>a.title+' '+a.url));
+          const normalize=String.prototype.normalize;
+          let normalizations=0,mutations=0;
+          String.prototype.normalize=function(...args){
+            if(targets.has(String(this)))normalizations++;
+            return normalize.apply(this,args);
+          };
+          const observer=new MutationObserver(records=>mutations+=records.length);
+          observer.observe(document.querySelector('#apps'),{subtree:true,attributes:true,
+            attributeFilter:['aria-haspopup','aria-pressed','aria-label']});
+          window.readSearchWork=()=>{
+            mutations+=observer.takeRecords().length;
+            const result=[normalizations,mutations];normalizations=mutations=0;return result;
+          };
+          window.stopSearchWork=()=>{observer.disconnect();String.prototype.normalize=normalize;};
+        }""")
+        try:
+            query=page.locator('#app-query')
+            query.fill('ＴＡＲＯＴ')
+            expect(tiles).to_have_count(1)
+            assert page.evaluate('readSearchWork()')==[4,0]
+            query.fill('ＴＡＲＯＴ draw')
+            expect(tiles).to_have_count(1)
+            assert page.evaluate('readSearchWork()')==[0,0]
+            page.locator('#search-clear').click()
+            expect(tiles).to_have_count(4)
+            assert page.evaluate('readSearchWork()')==[0,0]
+            assert tarot.evaluate('el=>el===window.favoriteTile')
+        finally:
+            page.evaluate('stopSearchWork()')
         tarot.click(button='right')
         page.locator('#menu-favorite').click()
         expect(tarot).to_have_attribute('data-favorite','')
