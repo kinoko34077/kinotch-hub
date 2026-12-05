@@ -83,7 +83,7 @@ details{font-size:.76rem;color:#c5cfdf;margin:0 4px}summary{cursor:pointer}detai
 .apps[data-list] .app-name{text-align:left;font-size:.95rem}
 
 /* Temporary sharing diagnostic, scoped away from the launcher. */
-#share-preview-test,.share-test a{color:#b9d5ff}
+.share-test a{color:#b9d5ff}
 .share-test p{font-size:.9rem;line-height:1.6;color:#d0d9e9}
 .share-test-target{display:flex;align-items:center;gap:12px;margin:20px 0}
 .share-test-target img{border-radius:12px;object-fit:contain}
