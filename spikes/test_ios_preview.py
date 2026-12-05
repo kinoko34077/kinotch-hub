@@ -269,6 +269,86 @@ def verify_theme_details(browser, engine):
     finally:
         ctx.close()
 
+def verify_wallpaper_menu_theme(browser, engine):
+    ctx=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=1,service_workers='block',color_scheme='light')
+    try:
+        page=ctx.new_page()
+        data=catalog_fixture()
+        data['applications'][0]['category']='音楽'
+        data['applications'][0]['description']='用途説明'
+        mock_catalog(page,data)
+        page.goto(base)
+        expect(page.locator('#apps button')).to_have_count(4)
+        theme=page.locator('#theme-toggle')
+        root=page.locator('html')
+        def wallpaper():
+            # Capture only unobstructed viewport edge; no content/text pixels.
+            return page.screenshot(clip={'x':0,'y':100,'width':6,'height':500})
+        def verify_wallpaper():
+            page.evaluate('scrollTo(0,0)')
+            before=wallpaper()
+            old_height=page.evaluate('document.documentElement.scrollHeight')
+            page.locator('#repo-summary').click()
+            page.locator('details').last.locator('summary').click()
+            page.locator('#layout-toggle').click()
+            page.evaluate('scrollTo(0,0)')
+            assert page.evaluate('document.documentElement.scrollHeight')>old_height
+            assert wallpaper()==before,(engine,'wallpaper moved on expansion')
+            page.evaluate('scrollTo(0,80)')
+            assert page.evaluate('scrollY')>0
+            # Playwright screenshot clips are document-relative when scrolled.
+            y=page.evaluate('scrollY')
+            assert page.screenshot(clip={'x':0,'y':100+y,'width':6,'height':500})==before,(engine,'wallpaper moved on scroll')
+            page.evaluate('scrollTo(0,0)')
+            page.locator('#layout-toggle').click()
+            page.locator('details').last.locator('summary').click()
+            page.locator('#repo-summary').click()
+            page.evaluate('scrollTo(0,0)')
+            assert wallpaper()==before,(engine,'wallpaper moved on collapse')
+        def colors():
+            return page.evaluate("""() => {
+                const css=(id,p)=>getComputedStyle(document.querySelector(id))[p];
+                return [css('#context-preview','backgroundColor'),css('#context-actions','backgroundColor'),
+                    css('#menu-open','color'),css('#detail-description','color'),css('#detail-category','color'),
+                    css('#detail-url','color'),css('#detail-repo','color'),css('#menu-cancel','color'),
+                    css('#menu-share','borderTopColor'),css('#share-url','backgroundColor'),css('#share-url','color'),
+                    css('#app-menu','colorScheme'),getComputedStyle(document.querySelector('#app-menu'),'::backdrop').backgroundColor];
+            }""")
+        def open_menu():
+            page.locator('[data-alias=tarot]').click(button='right')
+            expect(page.locator('#app-menu')).to_be_visible()
+        def close_menu():
+            page.keyboard.press('Escape')
+            expect(page.locator('#app-menu')).to_be_hidden()
+        verify_wallpaper()
+        open_menu()
+        dark=colors()
+        assert dark[0]==dark[1] and dark[2]==dark[3] and dark[5]==dark[6]==dark[7]
+        assert dark[11]=='dark'
+        close_menu()
+        theme.click()
+        expect(root).to_have_attribute('data-theme','light')
+        verify_wallpaper()
+        open_menu()
+        light=colors()
+        assert light[0]==light[1] and light[2]==light[3] and light[5]==light[6]==light[7]
+        assert light[11]=='light' and all(a!=b for a,b in zip(dark,light)),(engine,dark,light)
+        close_menu()
+        theme.click()
+        expect(theme).to_have_attribute('data-mode','system')
+        open_menu()
+        assert colors()==light
+        page.emulate_media(color_scheme='dark')
+        expect(root).to_have_attribute('data-theme','dark')
+        assert colors()==dark
+        page.set_viewport_size({'width':844,'height':390})
+        assert colors()==dark
+        close_menu()
+        assert page.locator('#stage').evaluate('el=>getComputedStyle(el).colorScheme') not in ('dark','light')
+        print('PASS: '+engine+' fixed viewport wallpaper expansion/collapse/scroll, themed menu tokens and live OS changes')
+    finally:
+        ctx.close()
+
 def verify_context_placement(browser, engine):
     ctx=browser.new_context(viewport={'width':390,'height':1100},service_workers='block')
     try:
@@ -1491,6 +1571,7 @@ try:
         verify_share_diagnostic(browser,'chromium')
         verify_production_share(browser,'chromium')
         verify_theme_details(browser,'chromium')
+        verify_wallpaper_menu_theme(browser,'chromium')
         verify_context_placement(browser,'chromium')
         verify_organization(browser,'chromium')
         verify_manual_order(browser,'chromium')
@@ -1502,6 +1583,7 @@ try:
         verify_share_diagnostic(browser,'webkit')
         verify_production_share(browser,'webkit')
         verify_theme_details(browser,'webkit')
+        verify_wallpaper_menu_theme(browser,'webkit')
         verify_context_placement(browser,'webkit')
         verify_organization(browser,'webkit')
         verify_manual_order(browser,'webkit')
