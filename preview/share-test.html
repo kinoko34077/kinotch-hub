@@ -8,16 +8,27 @@
 <title>共有プレビュー検証 — KiNoTch. Hub</title></head>
 <body><main class="share-test">
 <header><h1>共有プレビュー検証</h1><a href="./">Hubへ戻る</a></header>
-<p>すべて同じ5D Gomokuの公開URLを使います。共有画面の画像・タイトル・リンクを比較し、確認したら送信せずキャンセルして戻ってください。</p>
+<p>リンクを含む条件ではすべて同じ5D Gomokuの公開URLを使います。画像のみの条件はリンクを含みません。共有画面の画像・タイトル・リンクを比較し、確認したら送信せずキャンセルして戻ってください。</p>
 <div class="share-test-target"><img id="test-icon" src="../Gomoku-5D/icon-512.png" width="56" height="56" alt="5D Gomokuのアイコン"><div><strong>5D Gomoku</strong><br><a id="test-url" href="https://kinoko34077.github.io/Gomoku-5D/">対象の公開URL</a></div></div>
 <section aria-label="共有方式">
 <button type="button" data-share-case="title-url">A　タイトル ＋ URL（現行方式）</button>
 <button type="button" data-share-case="url">B　URLのみ</button>
 <button type="button" data-share-case="file-url" disabled>C　URL ＋ PNG添付</button>
 <p id="image-status" role="status">添付用画像を準備中…</p>
-<p>※ Cはプレビュー画像の指定ではなく、実際の画像添付です。リンクが残るかも確認してください。</p>
+<p>※ ファイルを含む条件はプレビュー指定ではなく、実際の画像添付です。リンクが残るかも確認してください。</p>
 <a id="native-link" class="share-test-action" href="https://kinoko34077.github.io/Gomoku-5D/">D　標準リンク共有（ここを長押し → 共有）</a>
 <p>通常タップでは対象ページへ遷移します。Dは画像表示が確認済みの対照方式です。</p>
+<h2>追加検証</h2>
+<button type="button" data-share-case="text">E　URLをテキストとして共有</button>
+<button type="button" data-share-case="text-png" disabled>F　URLテキスト ＋ PNG添付</button>
+<button type="button" data-share-case="png" disabled>G　PNG画像のみ</button>
+<button type="button" data-share-case="jpeg" disabled>H　JPEG画像のみ</button>
+<button type="button" data-share-case="ico" disabled>I　ICO画像のみ</button>
+<button type="button" data-share-case="title-text-png" disabled>J　タイトル ＋ URLテキスト ＋ PNG添付</button>
+<button type="button" data-share-case="url-jpeg" disabled>K　URL ＋ JPEG添付</button>
+<button type="button" data-share-case="url-ico" disabled>L　URL ＋ ICO添付</button>
+<p>G/H/Iは画像単体の比較、Jは既報の画像共有方式に対応、K/LはCと画像形式だけが異なります。ICOは256×256 PNGを内包したアイコンファイルです。</p>
+<p id="format-status" role="status">JPEG・ICOを準備中…</p>
 </section>
 <p id="share-result" role="status" aria-live="polite">未実行</p>
 <p>オンライン診断専用。通常のHub共有機能は変更していません。</p>
