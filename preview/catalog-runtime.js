@@ -50,6 +50,11 @@ const CatalogRuntime=(()=>{
       !/^[\s\u0085]*$/.test(value)&&!/[\u0000-\u001f\uD800-\uDFFF]/u.test(value)&&
       (value.length<=100||[...value].length<=100);
   }
+  function publicDescription(value){
+    if(typeof value!=='string'||value.length>600||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF]/u.test(value))return '';
+    const text=value.trim().replace(/\s+/gu,' ');
+    return [...text].length<=300?text:'';
+  }
   function admit(data,now=Date.now()){
     if(!data||data.schemaVersion!==1||!Array.isArray(data.repositories)||!Array.isArray(data.applications)||data.repositories.length>1000||data.applications.length>4000)throw Error('invalid catalog');
     const generated=time(data.generatedAt),expires=time(data.validUntil);
@@ -71,7 +76,7 @@ const CatalogRuntime=(()=>{
       if(time(a.publication.observedAt)<time(r.observedAt))held++;
       const p=appearance[a.id];
       const item=Object.freeze({id:a.id,title:a.title,url:a.canonicalUrl,iconUrl:a.iconUrl,glyph:p?.glyph??Array.from(a.title.trim())[0],alias:p?.alias,
-        category:validTitle(a.category)?a.category.trim():undefined,description:typeof a.description==='string'?a.description.trim().slice(0,2000):'',repository:r.fullName,repositoryDescription:typeof r.description==='string'?r.description.trim().slice(0,2000):'',note:''});
+        category:validTitle(a.category)?a.category.trim():undefined,description:publicDescription(a.description),repository:r.fullName,repositoryDescription:typeof r.description==='string'?r.description.trim().slice(0,2000):'',note:''});
       if(!external&&a.publication.basis==='github-pages')managedPages.add(item);
       if(external&&a.publication.basis==='public-deployment')managedExternal.add(item);
       items.push(item);

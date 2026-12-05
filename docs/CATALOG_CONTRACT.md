@@ -62,4 +62,4 @@ R0でsandboxed iframeを採用。管理下Pagesの同一originは保存連続性
 
 R0方式選択・R1契約は受入済み。独立site等の一般化は未実装の予約範囲であり、現行収録範囲とは区別する。R6では実機試験、R7では公開前後の実URL検証と初回/新規公開承認を別々に扱う。既存公開先への通常更新はdevflow #760の承認範囲で行う。
 
-#63 詳細表示は既存のadmit済みApplicationのdescription/category/canonicalUrlと参照先RepositoryのfullName/descriptionのみを利用する。説明は別の主体として表示し、不足時に推測で補完しない。データ契約v1・収集経路・起動資格は不変。
+#77 説明カードは既存admit済みApplicationのdescription/category/canonicalUrl/iconUrlと参照先RepositoryのfullNameを利用する。説明は明示的な公開head/manifestまたは公開資料に基づく安定IDの用途要約から生成し、欠損は明示する。repo生description非投影、schema v1・収集/起動資格・通信境界不変。
