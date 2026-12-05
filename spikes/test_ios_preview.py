@@ -33,6 +33,58 @@ def go_home(page):
     if not page.locator('#back').is_visible():page.locator('#home-handle').click()
     page.locator('#back').click()
 
+def verify_share_diagnostic(browser, engine):
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+    try:
+        page=ctx.new_page()
+        mock_catalog(page,catalog_fixture())
+        target='https://kinoko34077.github.io/Gomoku-5D/'
+        png=(ROOT/'preview/icon-512.png').read_bytes()
+        page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=200,body=png,content_type='image/png'))
+        ctx.add_init_script("""() => {
+          window.shareCalls=[]; window.shareAllowed=true; window.shareError='';
+          Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>window.shareAllowed});
+          Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+            window.shareCalls.push({keys:Object.keys(data).sort(),url:data.url,title:data.title??null,
+              files:(data.files||[]).map(file=>({name:file.name,type:file.type,size:file.size}))});
+            if(window.shareError)throw new DOMException('test',window.shareError);
+          }});
+        }""")
+        page.goto(base)
+        page.locator('#share-preview-test').click()
+        expect(page).to_have_url(base+'share-test.html')
+        expect(page.locator('#image-status')).to_have_text('添付用PNG準備完了')
+        expect(page.locator('#native-link')).to_have_attribute('href',target)
+        for mode in ['title-url','url','file-url']:
+            page.locator('[data-share-case="'+mode+'"]').click()
+        calls=page.evaluate('window.shareCalls')
+        assert calls==[
+            dict(keys=['title','url'],url=target,title='5D Gomoku',files=[]),
+            dict(keys=['url'],url=target,title=None,files=[]),
+            dict(keys=['files','url'],url=target,title=None,files=[dict(name='5D-Gomoku.png',type='image/png',size=len(png))])
+        ],calls
+        page.evaluate("window.shareError='AbortError'")
+        page.locator('[data-share-case="url"]').click()
+        expect(page.locator('#share-result')).to_have_text('B：取消')
+        page.evaluate("window.shareAllowed=false")
+        page.locator('[data-share-case="file-url"]').click()
+        expect(page.locator('#share-result')).to_have_text('C：このデータ形式は共有非対応')
+        assert page.evaluate('window.shareCalls.length')==4
+        page.evaluate("Object.defineProperty(navigator,'share',{configurable:true,value:undefined})")
+        page.locator('[data-share-case="url"]').click()
+        expect(page.locator('#share-result')).to_have_text('B：Web Share API非対応')
+        page.unroute('**/Gomoku-5D/icon-512.png')
+        page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=404,body='missing'))
+        page.reload()
+        expect(page.locator('#image-status')).to_contain_text('PNG取得失敗')
+        expect(page.locator('[data-share-case="file-url"]')).to_be_disabled()
+        expect(page.locator('[data-share-case="url"]')).to_be_enabled()
+        page.get_by_role('link',name='Hubへ戻る').click()
+        expect(page).to_have_url(base)
+        print('PASS: '+engine+' share diagnostic navigation, three exact payloads, native link, cancel, unsupported and PNG failure (OS sheet not observed)')
+    finally:
+        ctx.close()
+
 def verify_organization(browser, engine):
     ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
     try:
@@ -1182,6 +1234,7 @@ try:
         assert page.locator('iframe').get_attribute('allow') is None
         go_home(page)
         ctx.close()
+        verify_share_diagnostic(browser,'chromium')
         verify_organization(browser,'chromium')
         verify_manual_order(browser,'chromium')
         verify_list_layout(browser,'chromium')
@@ -1189,6 +1242,7 @@ try:
         verify_mobile_matrix(browser,'chromium')
         browser.close()
         browser=p.webkit.launch()
+        verify_share_diagnostic(browser,'webkit')
         verify_organization(browser,'webkit')
         verify_manual_order(browser,'webkit')
         verify_list_layout(browser,'webkit')
