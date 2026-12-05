@@ -22,3 +22,5 @@ Owner: #6。上位 #1、公開受入 #10。R3の必須範囲は受入済み。�
 
 - #63 テーマは既定darkを維持し、ヘッダーの外観ボタンでdark→light→systemを切替。preferences v1の任意theme（不正/欠損はdark）に保存、保存不能時は画面内保持。systemはOSの色設定変更に追従。Hubの色tokenとtheme-colorにのみ適用し、起動先iframeの内容・権限・テーマは変更しない。Site Kitのsystem/light/dark語彙を採用、未受入のcore/demoや未提供のtheme runtimeを複製しない。
 - #63 アプリ詳細は既存操作dialog内の展開欄。名称・用途別カテゴリ・app説明・対象公開URL・確認済みrepoとrepo説明を区別して表示。不足は未分類/情報なし。既存catalogのadmit済み項目のみ、説明はテキストとして最大2000 UTF-16 code units、外部取得なし。共有・通常起動は直接操作、詳細への遷移を強制しない。カタログ更新時は同一対象の詳細を更新し、消失/URL変更時は既存メニュー閉鎖とフォーカス復帰。
+
+- 長押し完了で開いたdialogに元touchのrelease互換clickが到達しないよう、該当タイル・完了済み長押し・menu open時に限ってtouchendの既定動作を抑止する。通常タップ、別のメニュー操作、スクロールは従来どおり。

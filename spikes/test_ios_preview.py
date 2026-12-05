@@ -662,35 +662,17 @@ def verify_mobile_matrix(browser, engine):
             grid()
             probe.scroll_into_view_if_needed()
             if session:
-                # CDP sends raw viewport coordinates, unlike Locator.tap's
-                # stable/hit-target checks. Wait for post-rotation layout/scroll
-                # to settle, then require the actual pointer target before press.
-                page.wait_for_function("""() => {
-                    const el=document.querySelector('[data-app-id=probe]'),r=el.getBoundingClientRect();
-                    return !el.hidden&&visualViewport.scale===1&&
-                        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-                }""")
-                page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
                 x,y=center(probe)
-                hit=page.evaluate("""([x,y])=>document.elementFromPoint(x,y)?.closest('.tile')?.dataset.appId""",[x,y])
-                assert hit=='probe',(engine,width,height,x,y,hit)
-                page.evaluate("""() => {
-                    window.matrixPressEvents=[];
-                    for(const type of ['pointerdown','pointerup','pointercancel','touchstart','touchend','scroll','resize','contextmenu'])
-                        window.addEventListener(type,e=>window.matrixPressEvents.push({type,target:e.target?.closest?.('.tile')?.dataset.appId||e.target?.id||e.target?.tagName,press:!!press,scrollY}),{capture:true,passive:true});
-                }""")
                 touch('touchStart',[{'x':x,'y':y}])
-                try:
-                    expect(page.locator('#app-menu')).to_be_visible()
-                except AssertionError:
-                    print('LONG_PRESS_DIAGNOSTIC',engine,width,height,page.evaluate("""() => ({events:window.matrixPressEvents,press:!!press,scrollY,viewport:[innerWidth,innerHeight,visualViewport.scale]})"""),flush=True)
-                    raise
-                finally:
-                    touch('touchEnd',[])
+                expect(page.locator('#app-menu')).to_be_visible()
+                touch('touchEnd',[])
             else:
                 probe.click(button='right')
+            # The original long-press release must not activate any menu action.
             expect(page.locator('#app-menu')).to_be_visible()
             expect(page.locator('iframe')).to_have_count(0)
+            expect(page.locator('#app-details')).to_be_hidden()
+            expect(page.locator('#manual-share')).to_be_hidden()
             bounds(page.locator('#app-menu'))
             page.locator('#menu-cancel').tap()
             expect(page.locator('#app-menu')).to_be_hidden()

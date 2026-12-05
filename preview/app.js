@@ -313,6 +313,9 @@ function createTile(app){
   for(const name of ['pointercancel','lostpointercapture'])button.addEventListener(name,e=>{
     if(manualDrag?.button===button&&manualDrag.id===e.pointerId)clearManualDrag();
   });
+  // A completed tile long press opens a modal before touchend.
+  // Cancel its compatibility click so releasing the original touch cannot activate a menu item.
+  button.addEventListener('touchend',e=>{if(menu.open&&blockedClick===button&&e.cancelable)e.preventDefault();},{passive:false});
   button.addEventListener('contextmenu',e=>{e.preventDefault();clearPress();blockedClick=button;if(manualDraft===null)showMenu(app,button);});
   button.addEventListener('keydown',e=>{
     if(manualDraft!==null){
