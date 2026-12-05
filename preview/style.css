@@ -16,6 +16,14 @@ h1{font-size:1.3rem;letter-spacing:-.055em;margin:0;font-weight:760}.dot{color:#
 #history-reset{min-height:44px;border:1px solid #ffffff38;border-radius:10px;background:#ffffff12;color:inherit;padding:8px 12px}
 #history-reset:disabled{opacity:.5;cursor:default}
 .tile[data-favorite] .app-icon::after{content:'★';position:absolute;top:3px;right:3px;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#1e293b;color:#ffdf72;font-size:12px;line-height:1}
+#manual-tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+#manual-tools[data-editing]{position:sticky;top:env(safe-area-inset-top);z-index:1;background:#172033;border-radius:12px;padding:8px}
+#manual-tools button{min-height:44px;border:1px solid #ffffff38;border-radius:10px;background:#26364e;color:#f5f7fb;padding:8px 12px}
+#manual-tools button:disabled{opacity:.5;cursor:default}
+#manual-help{width:100%;margin:0;color:#d0d9e9;font-size:.78rem}
+.apps[data-editing] .tile{touch-action:none;cursor:grab}
+.apps[data-editing] .tile[data-move-selected] .app-icon{outline:3px solid #fbbf24;outline-offset:2px}
+.apps[data-editing] .tile[data-drop-target] .app-icon{outline:3px dashed #93c5fd;outline-offset:2px}
 #search-status{margin:0 0 16px;color:#d0d9e9;font-size:.85rem}
 .apps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 8px;align-items:start}
 .tile{appearance:none;border:0;background:none;color:inherit;min-width:0;padding:0 1px;display:flex;flex-direction:column;align-items:center;gap:7px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
