@@ -281,9 +281,17 @@ def verify_wallpaper_menu_theme(browser, engine):
         expect(page.locator('#apps button')).to_have_count(4)
         theme=page.locator('#theme-toggle')
         root=page.locator('html')
+        # Transparent, fixed test-only sampling rectangle; element screenshots
+        # account for scroll offsets themselves in both browser engines.
+        page.evaluate("""() => {
+            const probe=document.createElement('div');probe.id='wallpaper-sample';
+            Object.assign(probe.style,{position:'fixed',left:'0',top:'100px',width:'6px',height:'500px',pointerEvents:'none'});
+            document.body.append(probe);
+        }""")
+        sample=page.locator('#wallpaper-sample')
         def wallpaper():
-            # Capture only unobstructed viewport edge; no content/text pixels.
-            return page.screenshot(clip={'x':0,'y':100,'width':6,'height':500})
+            assert sample.bounding_box()=={'x':0,'y':100,'width':6,'height':500}
+            return sample.screenshot()
         def verify_wallpaper():
             page.evaluate('scrollTo(0,0)')
             before=wallpaper()
@@ -296,9 +304,7 @@ def verify_wallpaper_menu_theme(browser, engine):
             assert wallpaper()==before,(engine,'wallpaper moved on expansion')
             page.evaluate('scrollTo(0,80)')
             assert page.evaluate('scrollY')>0
-            # Playwright screenshot clips are document-relative when scrolled.
-            y=page.evaluate('scrollY')
-            assert page.screenshot(clip={'x':0,'y':100+y,'width':6,'height':500})==before,(engine,'wallpaper moved on scroll')
+            assert wallpaper()==before,(engine,'wallpaper moved on scroll')
             page.evaluate('scrollTo(0,0)')
             page.locator('#layout-toggle').click()
             page.locator('details').last.locator('summary').click()
