@@ -122,7 +122,9 @@ menu.addEventListener('pointerdown',e=>{backdropPressed=e.target===menu;});
 menu.addEventListener('click',e=>{if(e.target===menu&&backdropPressed)closeMenu();backdropPressed=false;});
 document.querySelector('#menu-cancel').addEventListener('click',()=>closeMenu());
 openButton.addEventListener('click',()=>{if(!selected||!eligible(selected.app))return;const {app,button}=selected;closeMenu(false);launch(app,button);});
-browserLink.addEventListener('click',e=>{if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();});
+function openSelectedInBrowser(e){if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();}
+browserLink.addEventListener('click',openSelectedInBrowser);
+detailUrl.addEventListener('click',openSelectedInBrowser);
 shareButton.addEventListener('click',async()=>{
   if(!selected||!eligible(selected.app)){return;}const current=selected,url=appUrl(current.app);
   if(typeof navigator.share==='function'){

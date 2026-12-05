@@ -190,6 +190,7 @@ def verify_theme_details(browser, engine):
         expect(theme).to_have_attribute('data-mode','dark')
         expect(root).to_have_attribute('data-theme','dark')
         dark=page.locator('body').evaluate('el=>getComputedStyle(el).color')
+        stage_scheme=page.locator('#stage').evaluate('el=>getComputedStyle(el).colorScheme')
         page.locator('#layout-toggle').click()
         theme.click()
         expect(root).to_have_attribute('data-theme','light')
@@ -197,6 +198,7 @@ def verify_theme_details(browser, engine):
         assert page.locator('body').evaluate('el=>getComputedStyle(el).color')!=dark
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#f0f4fa')
+        assert page.locator('#stage').evaluate('el=>getComputedStyle(el).colorScheme')==stage_scheme
         page.reload()
         expect(theme).to_have_attribute('data-mode','light')
         expect(page.locator('#apps')).to_have_attribute('data-list','')
