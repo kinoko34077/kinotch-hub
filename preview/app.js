@@ -20,7 +20,7 @@ function updateDetails(app){
   const set=(node,value)=>{if(node&&node.textContent!==value)node.textContent=value;};
   set(detailName,app.title);set(detailCategory,app.category||'');
   detailCategory.hidden=!app.category;
-  set(detailDescription,app.description||app.repositoryDescription||'説明は未登録です');
+  set(detailDescription,app.description||'説明は未登録です');
   const url=appUrl(app);
   if(detailUrl.href!==url)detailUrl.href=url;
   set(detailUrl,url.replace(/^https:\/\//,''));

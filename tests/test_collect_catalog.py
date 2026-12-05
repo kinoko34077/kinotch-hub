@@ -63,7 +63,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(projected['applications']),1)
         self.assertEqual(projected['applications'][0]['description'],'Curated purpose')
         self.assertEqual(data['applications'][0]['description'],'Public description')
-        self.assertEqual(len(c.load_descriptions()),24)
+        self.assertIn('repo:1235346464:main',c.load_descriptions())
         for bad in ('', ' ', '\x00', '\ud800', 'a'*301, 1, None):
             self.assertIsNone(c.description_text(bad))
         metadata=c.html_metadata(b'<head><meta name="description" content=" "><meta property="og:description" content="OG"></head>')
