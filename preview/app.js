@@ -122,9 +122,10 @@ const categoryOptions=document.querySelector('#app-categories');
 const manualTools=document.querySelector('#manual-tools'),manualEdit=document.querySelector('#manual-edit'),manualSave=document.querySelector('#manual-save'),manualCancel=document.querySelector('#manual-cancel'),manualReset=document.querySelector('#manual-reset'),manualHelp=document.querySelector('#manual-help');
 const manualReady=!!(organizationReady&&manualTools&&manualEdit&&manualSave&&manualCancel&&manualReset&&manualHelp&&sortControl.querySelector('option[value="manual"]'));
 let manualDraft=null,manualSelectedId=null,manualDrag=null;
+const layoutToggle=document.querySelector('#layout-toggle');
 const preferencesKey='kinotch-hub.preferences.v1';
 const validPreferenceId=id=>typeof id==='string'&&id.length<=256&&/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(id);
-function emptyPreferences(){return {favorites:new Set(),history:new Map(),manualOrder:[],manualActive:false};}
+function emptyPreferences(){return {favorites:new Set(),history:new Map(),manualOrder:[],manualActive:false,layout:'grid'};}
 function decodePreferences(raw){
   const p=emptyPreferences();
   try{
@@ -134,6 +135,7 @@ function decodePreferences(raw){
     if(Array.isArray(value.favorites))for(const id of value.favorites.slice(0,4000))if(validPreferenceId(id))p.favorites.add(id);
     if(Array.isArray(value.manualOrder))p.manualOrder=[...new Set(value.manualOrder.slice(0,4000).filter(validPreferenceId))];
     p.manualActive=value.manualActive===true;
+    p.layout=value.layout==='list'?'list':'grid';
     if(Array.isArray(value.history))for(const pair of value.history.slice(0,4000)){
       if(Array.isArray(pair)&&pair.length===2&&validPreferenceId(pair[0])&&Number.isSafeInteger(pair[1])&&pair[1]>0&&!p.history.has(pair[0]))p.history.set(pair[0],pair[1]);
     }
@@ -149,7 +151,7 @@ function refreshPreferences(){
   }catch{}
 }
 function savePreferences(){
-  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history],manualOrder:preferences.manualOrder,manualActive:preferences.manualActive});
+  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history],manualOrder:preferences.manualOrder,manualActive:preferences.manualActive,layout:preferences.layout});
   try{localStorage.setItem(preferencesKey,raw);lastPreferenceRaw=raw;}
   catch{feedback.textContent='端末に保存できません。この画面内でのみ保持します';}
 }
@@ -298,8 +300,16 @@ function createTile(app){
   });
   return button;
 }
+function updateLayout(){
+  if(!layoutToggle)return;
+  const list=preferences.layout==='list';
+  appList.toggleAttribute('data-list',list);
+  layoutToggle.hidden=false;layoutToggle.disabled=manualDraft!==null;
+  layoutToggle.setAttribute('aria-pressed',String(list));
+  layoutToggle.textContent=list?'▦ グリッド':'☰ リスト';
+}
 function renderApps(){
-  updateViewCategories();updateManualControls();
+  updateViewCategories();updateManualControls();updateLayout();
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
@@ -411,6 +421,12 @@ if(searchInput&&searchClear&&searchStatus){
 if(organizationReady){
   refreshPreferences();organization.hidden=false;historyReset.hidden=false;
   viewControl.addEventListener('change',renderApps);
+  layoutToggle?.addEventListener('click',()=>{
+    if(manualDraft!==null)return;
+    clearPress();refreshPreferences();
+    preferences.layout=preferences.layout==='list'?'grid':'list';
+    savePreferences();renderApps();
+  });
   sortControl.addEventListener('change',()=>{
     if(manualReady){refreshPreferences();const active=sortControl.value==='manual';if(active!==preferences.manualActive){preferences.manualActive=active;savePreferences();}}
     renderApps();
