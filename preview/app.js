@@ -119,9 +119,12 @@ function searchTerms(){return normalizeSearch(searchInput?.value||'').trim().spl
 const organization=document.querySelector('#app-organization'),viewControl=document.querySelector('#app-view'),sortControl=document.querySelector('#app-sort'),favoriteAction=document.querySelector('#menu-favorite'),historyReset=document.querySelector('#history-reset');
 const organizationReady=!!(organization&&viewControl&&sortControl&&favoriteAction&&historyReset);
 const categoryOptions=document.querySelector('#app-categories');
+const manualTools=document.querySelector('#manual-tools'),manualEdit=document.querySelector('#manual-edit'),manualSave=document.querySelector('#manual-save'),manualCancel=document.querySelector('#manual-cancel'),manualReset=document.querySelector('#manual-reset'),manualHelp=document.querySelector('#manual-help');
+const manualReady=!!(organizationReady&&manualTools&&manualEdit&&manualSave&&manualCancel&&manualReset&&manualHelp&&sortControl.querySelector('option[value="manual"]'));
+let manualDraft=null,manualSelectedId=null,manualDrag=null;
 const preferencesKey='kinotch-hub.preferences.v1';
 const validPreferenceId=id=>typeof id==='string'&&id.length<=256&&/^repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*$/.test(id);
-function emptyPreferences(){return {favorites:new Set(),history:new Map()};}
+function emptyPreferences(){return {favorites:new Set(),history:new Map(),manualOrder:[],manualActive:false};}
 function decodePreferences(raw){
   const p=emptyPreferences();
   try{
@@ -129,6 +132,8 @@ function decodePreferences(raw){
     const value=JSON.parse(raw);
     if(value?.version!==1)return p;
     if(Array.isArray(value.favorites))for(const id of value.favorites.slice(0,4000))if(validPreferenceId(id))p.favorites.add(id);
+    if(Array.isArray(value.manualOrder))p.manualOrder=[...new Set(value.manualOrder.slice(0,4000).filter(validPreferenceId))];
+    p.manualActive=value.manualActive===true;
     if(Array.isArray(value.history))for(const pair of value.history.slice(0,4000)){
       if(Array.isArray(pair)&&pair.length===2&&validPreferenceId(pair[0])&&Number.isSafeInteger(pair[1])&&pair[1]>0&&!p.history.has(pair[0]))p.history.set(pair[0],pair[1]);
     }
@@ -144,7 +149,7 @@ function refreshPreferences(){
   }catch{}
 }
 function savePreferences(){
-  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history]});
+  const raw=JSON.stringify({version:1,favorites:[...preferences.favorites],history:[...preferences.history],manualOrder:preferences.manualOrder,manualActive:preferences.manualActive});
   try{localStorage.setItem(preferencesKey,raw);lastPreferenceRaw=raw;}
   catch{feedback.textContent='端末に保存できません。この画面内でのみ保持します';}
 }
@@ -162,8 +167,59 @@ function updateFavoriteAction(app){
   favoriteAction.hidden=!organizationReady||!validPreferenceId(app?.id);
   if(!favoriteAction.hidden)favoriteAction.textContent=preferences.favorites.has(app.id)?'お気に入りから解除':'お気に入りに追加';
 }
+function manualSequence(order=manualDraft??preferences.manualOrder){
+  const available=apps.filter(app=>validPreferenceId(app.id)).map(app=>app.id);
+  const present=new Set(available),kept=[...new Set(order.filter(id=>present.has(id)))],known=new Set(kept);
+  return [...kept,...available.filter(id=>!known.has(id))];
+}
+function clearManualDrag(){
+  if(!manualDrag)return;
+  const {button,id,target}=manualDrag;manualDrag=null;
+  target?.removeAttribute('data-drop-target');
+  if(button.hasPointerCapture(id))button.releasePointerCapture(id);
+}
+function moveManual(from,to){
+  if(manualDraft===null||from===to)return;
+  const ids=manualSequence(),a=ids.indexOf(from),b=ids.indexOf(to);
+  if(a<0||b<0)return;
+  ids.splice(a,1);ids.splice(b,0,from);manualDraft=ids;manualSelectedId=null;
+  renderApps();renderedTiles.get(from)?.button.focus({preventScroll:true});
+}
+function manualTap(id){
+  if(!validPreferenceId(id))return;
+  if(manualSelectedId&&manualSelectedId!==id){moveManual(manualSelectedId,id);return;}
+  manualSelectedId=manualSelectedId===id?null:id;renderApps();
+}
+function updateManualControls(){
+  if(!manualReady)return;
+  const active=sortControl.value==='manual',full=viewControl.value==='all'&&!searchTerms().length;
+  if(manualDraft!==null&&(!active||!full)){clearManualDrag();manualDraft=null;manualSelectedId=null;}
+  const editing=manualDraft!==null,available=apps.some(app=>validPreferenceId(app.id));
+  if(manualSelectedId&&!apps.some(a=>a.id===manualSelectedId))manualSelectedId=null;
+  manualTools.hidden=!active;manualTools.toggleAttribute('data-editing',editing);
+  appList.toggleAttribute('data-editing',editing);
+  manualEdit.hidden=editing;manualEdit.disabled=!full||!available;
+  manualSave.hidden=manualCancel.hidden=manualReset.hidden=!editing;
+  manualHelp.textContent=editing?'ドラッグ、または移動元と移動先を順にタップ。矢印キーでも移動できます。':!full?'全件表示・検索なしで配置を編集できます。':'';
+  manualHelp.hidden=!manualHelp.textContent;
+  viewControl.disabled=sortControl.disabled=editing;
+  if(searchInput)searchInput.disabled=editing;
+}
+function finishManual(save){
+  if(manualDraft===null)return;
+  clearManualDrag();
+  if(save){
+    const order=manualSequence();refreshPreferences();
+    preferences.manualOrder=order.slice(0,4000);preferences.manualActive=true;savePreferences();
+  }
+  manualDraft=null;manualSelectedId=null;renderApps();manualEdit.focus({preventScroll:true});
+}
 function orderedApps(){
   const sort=sortControl?.value;
+  if(sort==='manual'&&manualReady){
+    const rank=new Map(manualSequence().map((id,i)=>[id,i]));
+    return [...apps].sort((a,b)=>(rank.get(a.id)??-1)-(rank.get(b.id)??-1));
+  }
   if(sort!=='recent'&&sort!=='frequency')return apps;
   const rank=new Map([...preferences.history.keys()].map((id,i)=>[id,i]));
   const recent=id=>rank.get(id)??Infinity;
@@ -201,17 +257,49 @@ function createTile(app){
   const title=document.createElement('span');title.className='app-name';title.textContent=app.title;button.append(icon,title);
   button.addEventListener('pointerdown',e=>{
     blockedClick=null;clearPress();
+    if(manualDraft!==null){
+      if(!e.isPrimary||e.button!==0||!validPreferenceId(app.id)||manualDrag)return;
+      manualDrag={id:e.pointerId,x:e.clientX,y:e.clientY,button,moved:false,target:null};
+      button.setPointerCapture(e.pointerId);return;
+    }
     if(!e.isPrimary||e.button!==0||e.pointerType==='mouse')return;
     const p={id:e.pointerId,x:e.clientX,y:e.clientY,button,timer:0};
     p.timer=setTimeout(()=>{if(press!==p)return;blockedClick=button;showMenu(app,button);},500);press=p;
   });
-  button.addEventListener('contextmenu',e=>{e.preventDefault();clearPress();blockedClick=button;showMenu(app,button);});
-  button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();showMenu(app,button);}});
-  button.addEventListener('click',e=>{if(button.hidden||menu.open||(blockedClick===button&&e.detail!==0)){blockedClick=null;return;}launch(app,button);});
+  button.addEventListener('pointermove',e=>{
+    const d=manualDrag;if(!d||d.button!==button||d.id!==e.pointerId)return;
+    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)d.moved=true;
+    if(!d.moved)return;
+    const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tile');
+    const target=hit&&hit!==button&&appList.contains(hit)&&!hit.hidden&&validPreferenceId(hit.dataset.appId)?hit:null;
+    if(d.target!==target){d.target?.removeAttribute('data-drop-target');d.target=target;target?.setAttribute('data-drop-target','');}
+  });
+  button.addEventListener('pointerup',e=>{
+    const d=manualDrag;if(!d||d.button!==button||d.id!==e.pointerId)return;
+    const moved=d.moved,target=d.target?.dataset.appId;clearManualDrag();
+    if(moved){blockedClick=button;if(target)moveManual(app.id,target);}
+  });
+  for(const name of ['pointercancel','lostpointercapture'])button.addEventListener(name,e=>{
+    if(manualDrag?.button===button&&manualDrag.id===e.pointerId)clearManualDrag();
+  });
+  button.addEventListener('contextmenu',e=>{e.preventDefault();clearPress();blockedClick=button;if(manualDraft===null)showMenu(app,button);});
+  button.addEventListener('keydown',e=>{
+    if(manualDraft!==null){
+      const offset=({ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1})[e.key];
+      if(offset){e.preventDefault();const ids=manualSequence(),index=ids.indexOf(app.id);if(index>=0&&ids[index+offset])moveManual(app.id,ids[index+offset]);}
+      if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))e.preventDefault();
+      return;
+    }
+    if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();showMenu(app,button);}
+  });
+  button.addEventListener('click',e=>{
+    if(manualDraft!==null){if(!button.hidden&&blockedClick!==button&&eligible(app))manualTap(app.id);blockedClick=null;return;}
+    if(button.hidden||menu.open||(blockedClick===button&&e.detail!==0)){blockedClick=null;return;}launch(app,button);
+  });
   return button;
 }
 function renderApps(){
-  updateViewCategories();
+  updateViewCategories();updateManualControls();
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
@@ -222,6 +310,7 @@ function renderApps(){
   if(changed){
     // A changing grid must not complete a gesture against a moved/replaced tile.
     if(press){blockedClick=press.button;clearPress();}
+    if(manualDrag){blockedClick=manualDrag.button;clearManualDrag();}
     for(const {button} of previous.values())if(!desired.includes(button))button.remove();
     for(let i=0;i<desired.length;i++)if(appList.children[i]!==desired[i])appList.insertBefore(desired[i],appList.children[i]||null);
   }
@@ -232,6 +321,10 @@ function renderApps(){
     const haystack=normalizeSearch(app.title+' '+app.url);
     const favorite=preferences.favorites.has(app.id);
     button.toggleAttribute('data-favorite',favorite);
+    const editable=manualDraft!==null&&validPreferenceId(app.id),chosen=editable&&manualSelectedId===app.id;
+    button.toggleAttribute('data-move-selected',chosen);
+    if(editable){button.removeAttribute('aria-haspopup');button.setAttribute('aria-pressed',String(chosen));}
+    else{button.setAttribute('aria-haspopup','dialog');button.removeAttribute('aria-pressed');}
     if(favorite)button.setAttribute('aria-label',app.title+'（お気に入り）');else button.removeAttribute('aria-label');
     const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id))||
       (view.startsWith('category:')&&app.category!==view.slice('category:'.length))||
@@ -241,7 +334,7 @@ function renderApps(){
   }
   if(changed&&press){blockedClick=press.button;clearPress();}
   if(searchInput&&searchClear&&searchStatus){
-    searchClear.disabled=searchInput.value==='';
+    searchClear.disabled=manualDraft!==null||searchInput.value==='';
     searchStatus.hidden=(!terms.length&&view==='all')||(!snapshot&&!diagnostic);
     const message=visible.length?visible.length+'件のアプリ':'該当するアプリがありません';
     if(searchStatus.textContent!==message)searchStatus.textContent=message;
@@ -318,7 +411,21 @@ if(searchInput&&searchClear&&searchStatus){
 if(organizationReady){
   refreshPreferences();organization.hidden=false;historyReset.hidden=false;
   viewControl.addEventListener('change',renderApps);
-  sortControl.addEventListener('change',renderApps);
+  sortControl.addEventListener('change',()=>{
+    if(manualReady){refreshPreferences();const active=sortControl.value==='manual';if(active!==preferences.manualActive){preferences.manualActive=active;savePreferences();}}
+    renderApps();
+  });
+  if(manualReady){
+    if(preferences.manualActive)sortControl.value='manual';
+    manualEdit.addEventListener('click',()=>{
+      if(sortControl.value!=='manual'||viewControl.value!=='all'||searchTerms().length||manualEdit.disabled)return;
+      clearPress();manualDraft=manualSequence(preferences.manualOrder);manualSelectedId=null;renderApps();
+      (renderedTiles.get(manualDraft[0])?.button||manualSave).focus({preventScroll:true});
+    });
+    manualSave.addEventListener('click',()=>finishManual(true));
+    manualCancel.addEventListener('click',()=>finishManual(false));
+    manualReset.addEventListener('click',()=>{if(manualDraft!==null){clearManualDrag();manualDraft=manualSequence([]);manualSelectedId=null;renderApps();}});
+  }
   favoriteAction.addEventListener('click',()=>{
     if(!selected||!eligible(selected.app)||!validPreferenceId(selected.app.id))return;
     const {app,button}=selected;refreshPreferences();
@@ -340,7 +447,7 @@ renderApps();refreshCatalog();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-lastRefresh>300000)refreshCatalog();}});
 document.addEventListener('pointermove',e=>{if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)clearPress();},{passive:true});
 for(const name of ['pointerup','pointercancel'])document.addEventListener(name,e=>{if(press&&press.id===e.pointerId)clearPress();},{passive:true});
-window.addEventListener('blur',clearPress);window.addEventListener('scroll',clearPress,{passive:true});
+window.addEventListener('blur',()=>{clearPress();clearManualDrag();});window.addEventListener('scroll',clearPress,{passive:true});
 menu.addEventListener('contextmenu',e=>e.preventDefault());
 // Like the handle, complete a primary pointer tap on pointerup. Some
 // touch sequences after a swipe never synthesize a click.
@@ -366,7 +473,7 @@ for(const name of ['pointercancel','lostpointercapture'])back.addEventListener(n
 back.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
 // Preserve keyboard/assistive activation without a duplicate pointer click.
 back.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)returnHome();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!stage.hidden)returnHome();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!stage.hidden)returnHome();else if(manualDraft!==null){e.preventDefault();finishManual(false);}}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{feedback.textContent='オフライン準備に失敗しました';});
 document.querySelector('#catalog-retry').addEventListener('click',refreshCatalog);
 window.addEventListener('online',refreshCatalog);

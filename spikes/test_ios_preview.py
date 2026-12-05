@@ -119,6 +119,104 @@ def verify_organization(browser, engine):
     finally:
         ctx.close()
 
+def verify_manual_order(browser, engine):
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+    try:
+        page=ctx.new_page()
+        data=catalog_fixture()
+        mock_catalog(page,data)
+        ctx.route('https://**/*',lambda route:route.fulfill(status=200,body='<h1>Mock app</h1>',content_type='text/html'))
+        page.goto(base)
+        tiles=page.locator('#apps button:visible')
+        expect(tiles).to_have_count(4)
+        ids=lambda:tiles.evaluate_all('els=>els.map(el=>el.dataset.appId)')
+        original=ids()
+        tile=lambda ident:page.locator('[data-app-id="'+ident+'"]')
+        sort=page.locator('#app-sort')
+        edit=page.locator('#manual-edit')
+        save=page.locator('#manual-save')
+        cancel=page.locator('#manual-cancel')
+        tile(original[0]).click(button='right')
+        page.locator('#menu-favorite').click()
+        sort.select_option('manual')
+        edit.click()
+        expect(page.locator('#app-query')).to_be_disabled()
+        expect(sort).to_be_disabled()
+        tile(original[0]).click()
+        expect(tile(original[0])).to_have_attribute('aria-pressed','true')
+        tile(original[-1]).click()
+        expect(tiles.last).to_have_attribute('data-app-id',original[0])
+        expect(page.locator('#stage')).to_be_hidden()
+        tile(original[1]).click(button='right')
+        expect(page.locator('#app-menu')).not_to_be_visible()
+        cancel.click()
+        assert ids()==original
+        edit.click()
+        start=tile(original[0]).bounding_box()
+        target=tile(original[-1]).bounding_box()
+        page.mouse.move(start['x']+start['width']/2,start['y']+start['height']/2)
+        page.mouse.down()
+        page.mouse.move(target['x']+target['width']/2,target['y']+target['height']/2,steps=8)
+        expect(tile(original[-1])).to_have_attribute('data-drop-target','')
+        page.mouse.up()
+        expect(tiles.last).to_have_attribute('data-app-id',original[0])
+        tile(original[0]).press('ArrowLeft')
+        expected=original[1:3]+[original[0],original[3]]
+        assert ids()==expected
+        expect(tile(original[0])).to_be_focused()
+        save.click()
+        expect(edit).to_be_focused()
+        page.reload()
+        expect(sort).to_have_value('manual')
+        expect(tiles).to_have_count(4)
+        assert ids()==expected
+        expect(tile(original[0])).to_have_attribute('data-favorite','')
+        page.locator('#app-query').fill('chord')
+        expect(edit).to_be_disabled()
+        page.locator('#search-clear').click()
+        assert ids()==expected
+        sort.select_option('name')
+        assert ids()==original
+        sort.select_option('manual')
+        assert ids()==expected
+        edit.click()
+        page.locator('#manual-reset').click()
+        assert ids()==original
+        page.keyboard.press('Escape')
+        assert ids()==expected
+        edit.click()
+        page.locator('#manual-reset').click()
+        save.click()
+        assert ids()==original
+        # Old or malformed optional manual state cannot resurrect a removed app.
+        page.evaluate("""localStorage.setItem('kinotch-hub.preferences.v1',JSON.stringify({version:1,manualActive:true,manualOrder:['repo:999:main','bad','repo:1408820750:main','repo:1408820750:main']}))""")
+        page.reload()
+        expect(tiles).to_have_count(4)
+        expect(sort).to_have_value('manual')
+        expect(tiles.first).to_have_attribute('data-app-id','repo:1408820750:main')
+        data['applications']=[a for a in data['applications'] if a['id']!='repo:1408820750:main']
+        stamp=datetime.now(timezone.utc).replace(microsecond=0)+timedelta(seconds=2)
+        data['generatedAt']=stamp.isoformat().replace('+00:00','Z')
+        data['validUntil']=(stamp+timedelta(days=3)).isoformat().replace('+00:00','Z')
+        page.unroute('**/catalog.json')
+        mock_catalog(page,data)
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(tiles).to_have_count(3)
+        assert 'repo:1408820750:main' not in ids()
+        page.evaluate("""() => {const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='kinotch-hub.preferences.v1')throw Error('denied');return original.call(this,key,value);};}""")
+        remaining=ids()
+        edit.click()
+        tile(remaining[0]).press('ArrowRight')
+        save.click()
+        assert ids()==[remaining[1],remaining[0],remaining[2]]
+        expect(page.locator('#feedback')).to_contain_text('端末に保存できません')
+        tile(remaining[0]).click()
+        expect(page.locator('#stage')).to_be_visible()
+        go_home(page)
+        print('PASS: '+engine+' manual order drag, tap, keyboard, cancel/reset, reload, filter, removed ID and denied storage')
+    finally:
+        ctx.close()
+
 def verify_categories(browser, engine):
     ctx=browser.new_context(viewport={'width':320,'height':568},service_workers='block')
     try:
@@ -1012,11 +1110,13 @@ try:
         go_home(page)
         ctx.close()
         verify_organization(browser,'chromium')
+        verify_manual_order(browser,'chromium')
         verify_categories(browser,'chromium')
         verify_mobile_matrix(browser,'chromium')
         browser.close()
         browser=p.webkit.launch()
         verify_organization(browser,'webkit')
+        verify_manual_order(browser,'webkit')
         verify_categories(browser,'webkit')
         verify_mobile_matrix(browser,'webkit')
         browser.close()
