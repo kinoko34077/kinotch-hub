@@ -232,6 +232,22 @@ def verify_theme_details(browser, engine):
         expect(page.locator('#detail-repo-description')).to_have_text('リポジトリ説明')
         expect(page.locator('#detail-url')).to_have_attribute('href','https://kinoko34077.github.io/tarot-draw/')
         expect(page.locator('#detail-repo')).to_have_attribute('href','https://github.com/kinoko34077/tarot-draw')
+        # A newer public snapshot updates details in place and preserves focus.
+        newer=json.loads(json.dumps(data))
+        stamp=datetime.fromisoformat(newer['generatedAt'])+timedelta(seconds=1)
+        newer['generatedAt']=stamp.isoformat().replace('+00:00','Z')
+        newer['validUntil']=(stamp+timedelta(days=3)).isoformat().replace('+00:00','Z')
+        for repo in newer['repositories']:repo['observedAt']=newer['generatedAt']
+        for app in newer['applications']:app['publication']['observedAt']=newer['generatedAt']
+        newer['applications'][0]['description']='更新後の説明'
+        newer['applications'][0]['category']='更新分類'
+        page.locator('#detail-url').focus()
+        mock_catalog(page,newer)
+        page.wait_for_function('!refreshing')
+        page.evaluate('refreshCatalog()')
+        expect(page.locator('#detail-description')).to_have_text('更新後の説明')
+        expect(page.locator('#detail-category')).to_have_text('更新分類')
+        expect(page.locator('#detail-url')).to_be_focused()
         assert page.locator('iframe').count()==0
         page.keyboard.press('Escape')
         expect(page.locator('#app-menu')).to_be_hidden()
@@ -646,10 +662,31 @@ def verify_mobile_matrix(browser, engine):
             grid()
             probe.scroll_into_view_if_needed()
             if session:
+                # CDP sends raw viewport coordinates, unlike Locator.tap's
+                # stable/hit-target checks. Wait for post-rotation layout/scroll
+                # to settle, then require the actual pointer target before press.
+                page.wait_for_function("""() => {
+                    const el=document.querySelector('[data-app-id=probe]'),r=el.getBoundingClientRect();
+                    return !el.hidden&&visualViewport.scale===1&&
+                        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                }""")
+                page.evaluate("""() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
                 x,y=center(probe)
+                hit=page.evaluate("""([x,y])=>document.elementFromPoint(x,y)?.closest('.tile')?.dataset.appId""",[x,y])
+                assert hit=='probe',(engine,width,height,x,y,hit)
+                page.evaluate("""() => {
+                    window.matrixPressEvents=[];
+                    for(const type of ['pointerdown','pointerup','pointercancel','touchstart','touchend','scroll','resize','contextmenu'])
+                        window.addEventListener(type,e=>window.matrixPressEvents.push({type,target:e.target?.closest?.('.tile')?.dataset.appId||e.target?.id||e.target?.tagName,press:!!press,scrollY}),{capture:true,passive:true});
+                }""")
                 touch('touchStart',[{'x':x,'y':y}])
-                expect(page.locator('#app-menu')).to_be_visible()
-                touch('touchEnd',[])
+                try:
+                    expect(page.locator('#app-menu')).to_be_visible()
+                except AssertionError:
+                    print('LONG_PRESS_DIAGNOSTIC',engine,width,height,page.evaluate("""() => ({events:window.matrixPressEvents,press:!!press,scrollY,viewport:[innerWidth,innerHeight,visualViewport.scale]})"""),flush=True)
+                    raise
+                finally:
+                    touch('touchEnd',[])
             else:
                 probe.click(button='right')
             expect(page.locator('#app-menu')).to_be_visible()

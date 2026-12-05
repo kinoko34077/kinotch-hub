@@ -8,7 +8,9 @@ const openButton=document.querySelector('#menu-open'),shareButton=document.query
 const manualShare=document.querySelector('#manual-share'),shareUrl=document.querySelector('#share-url'),feedback=document.querySelector('#feedback');
 const detailToggle=document.querySelector('#menu-details'),detailPanel=document.querySelector('#app-details');
 const detailName=document.querySelector('#detail-name'),detailCategory=document.querySelector('#detail-category'),detailDescription=document.querySelector('#detail-description'),detailUrl=document.querySelector('#detail-url'),detailRepo=document.querySelector('#detail-repo'),detailNoRepo=document.querySelector('#detail-no-repo'),detailRepoDescription=document.querySelector('#detail-repo-description');
+const detailsReady=!!(detailToggle&&detailPanel&&detailName&&detailCategory&&detailDescription&&detailUrl&&detailRepo&&detailNoRepo&&detailRepoDescription);
 function setDetailsOpen(open){
+  if(!detailsReady)return;
   detailPanel.hidden=!open;detailToggle.setAttribute('aria-expanded',String(open));
   if(open&&selected)updateDetails(selected.app);
 }
@@ -23,8 +25,9 @@ function updateDetails(app){
   else{detailRepo.removeAttribute('href');set(detailRepo,'');}
   set(detailRepoDescription,app.repositoryDescription||'情報なし');
 }
-detailToggle.addEventListener('click',()=>{
-  if(!selected||!eligible(selected.app))return;
+if(detailsReady)detailToggle.hidden=false;
+detailToggle?.addEventListener('click',()=>{
+  if(!detailsReady||!selected||!eligible(selected.app))return;
   setDetailsOpen(detailPanel.hidden);positionMenu();
 });
 let sourceButton=null,selected=null,press=null,blockedClick=null,backdropPressed=false;
@@ -124,7 +127,7 @@ document.querySelector('#menu-cancel').addEventListener('click',()=>closeMenu())
 openButton.addEventListener('click',()=>{if(!selected||!eligible(selected.app))return;const {app,button}=selected;closeMenu(false);launch(app,button);});
 function openSelectedInBrowser(e){if(!selected||!eligible(selected.app)){e.preventDefault();return;}recordLaunch(selected.app);closeMenu();renderApps();}
 browserLink.addEventListener('click',openSelectedInBrowser);
-detailUrl.addEventListener('click',openSelectedInBrowser);
+detailUrl?.addEventListener('click',openSelectedInBrowser);
 shareButton.addEventListener('click',async()=>{
   if(!selected||!eligible(selected.app)){return;}const current=selected,url=appUrl(current.app);
   if(typeof navigator.share==='function'){
@@ -385,11 +388,11 @@ function renderApps(){
     const app=currentApp(selected.app);
     if(!app||next.get(app.id).button.hidden){closeMenu(false);if(!home.hidden)(visible[0]||searchInput||document.querySelector('#catalog-retry')).focus({preventScroll:true});}
     else{
-      const reposition=changed||selected.app.note!==app.note||(!detailPanel.hidden&&(selected.app.description!==app.description||selected.app.category!==app.category||selected.app.repository!==app.repository||selected.app.repositoryDescription!==app.repositoryDescription));
+      const reposition=changed||selected.app.note!==app.note||(detailsReady&&!detailPanel.hidden&&(selected.app.description!==app.description||selected.app.category!==app.category||selected.app.repository!==app.repository||selected.app.repositoryDescription!==app.repositoryDescription));
       selected.button.setAttribute('aria-expanded','false');
       selected.app=app;selected.button=next.get(app.id).button;selected.button.setAttribute('aria-expanded','true');
       menuTitle.textContent=app.title;menuNote.textContent=app.note;updateFavoriteAction(app);
-      if(!detailPanel.hidden)updateDetails(app);
+      if(detailsReady&&!detailPanel.hidden)updateDetails(app);
       if(reposition)positionMenu();
     }
   }
