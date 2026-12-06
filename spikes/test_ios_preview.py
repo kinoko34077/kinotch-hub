@@ -51,23 +51,27 @@ def verify_worker_upgrade(browser, engine):
     fixture=catalog_fixture()
     class UpgradeHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self,*args,**kwargs):
-            super().__init__(*args,directory=str(ROOT/'preview'),**kwargs)
+            super().__init__(*args,directory=str(ROOT),**kwargs)
         def end_headers(self):
             self.send_header('Cache-Control','no-store')
             super().end_headers()
         def log_message(self,*args):pass
         def do_GET(self):
             path=urllib.parse.urlsplit(self.path).path
-            if path=='/sw.js':
+            if path=='/observer.html':
+                body=b'<!doctype html><title>Upgrade observer</title>';kind='text/html'
+            elif path=='/preview/sw.js':
                 body=(source.replace(match.group(0),"const CACHE='"+previous+"';",1) if state['old'] else source).encode()
                 kind='application/javascript'
-            elif path=='/style.css':
+            elif path=='/preview/style.css':
                 body=css+b'\n/* synthetic predecessor */\n' if state['old'] else css
                 kind='text/css'
-            elif path=='/catalog.json':
+            elif path=='/preview/catalog.json':
                 body=json.dumps(fixture).encode();kind='application/json'
-            else:
+            elif path.startswith('/preview/'):
                 return super().do_GET()
+            else:
+                return self.send_error(404)
             self.send_response(200)
             self.send_header('Content-Type',kind)
             self.send_header('Content-Length',str(len(body)))
@@ -76,7 +80,8 @@ def verify_worker_upgrade(browser, engine):
             except (BrokenPipeError,ConnectionResetError):pass
     upgrade_server=http.server.ThreadingHTTPServer(('127.0.0.1',0),UpgradeHandler)
     threading.Thread(target=upgrade_server.serve_forever,daemon=True).start()
-    url=f'http://127.0.0.1:{upgrade_server.server_port}/'
+    origin=f'http://127.0.0.1:{upgrade_server.server_port}/'
+    url=origin+'preview/'
     other='unrelated-app-test-cache'
     ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='allow')
     try:
@@ -91,22 +96,36 @@ def verify_worker_upgrade(browser, engine):
         expect(page.locator('#apps button')).to_have_count(4)
         page.evaluate("(key)=>caches.open(key).then(c=>c.put('unrelated-test',new Response('sentinel')))",other)
         assert set(page.evaluate('caches.keys()'))=={previous,other}
+        assert 'synthetic predecessor' in page.evaluate("([key,url])=>caches.open(key).then(c=>c.match(url)).then(r=>r.text())",[previous,url+'style.css'])
+        # Keep an observer outside the SW scope. It must not become an old
+        # client or race activation by navigating into the scope too early.
+        observer=ctx.new_page()
+        observer.goto(origin+'observer.html')
+        assert observer.evaluate('()=>navigator.serviceWorker.controller===null')
         state['old']=False
         page.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update())')
         page.wait_for_function('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.waiting)')
         assert set(page.evaluate('caches.keys()'))=={previous,current,other}
         page.close()
+        observer.wait_for_function("""async ([scope,old,now])=>{
+            const r=await navigator.serviceWorker.getRegistration(scope);
+            const keys=await caches.keys();
+            return r?.active?.state==='activated'&&!r.waiting&&!r.installing
+                &&!keys.includes(old)&&keys.includes(now);
+        }""",arg=[url,previous,current])
+        keys=observer.evaluate('caches.keys()')
+        assert set(keys)=={current,other},(engine,'post-activation',keys)
         page=ctx.new_page()
         page.goto(url,wait_until='domcontentloaded')
-        page.wait_for_function("([old,now])=>caches.keys().then(k=>!k.includes(old)&&k.includes(now))",arg=[previous,current])
-        page.reload(wait_until='domcontentloaded')
         page.wait_for_function('()=>!!navigator.serviceWorker.controller')
-        assert set(page.evaluate('caches.keys()'))=={current,other}
+        observer.close()
+        keys=page.evaluate('caches.keys()')
+        assert set(keys)=={current,other},(engine,'new client',keys)
         records=page.evaluate("""async key=>{
             const c=await caches.open(key),out={};
             for(const req of await c.keys()){
                 const r=await c.match(req);
-                out[new URL(req.url).pathname]=Array.from(new Uint8Array(await r.arrayBuffer()));
+                out[new URL(req.url).pathname.slice('/preview'.length)]=Array.from(new Uint8Array(await r.arrayBuffer()));
             }return out;
         }""",current)
         # The shell contract already asserts eleven distinct entries and reload
