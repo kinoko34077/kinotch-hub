@@ -107,17 +107,6 @@ details{font-size:.76rem;color:var(--hub-muted);margin:0 4px}summary{cursor:poin
 .apps[data-list] .app-icon .glyph{font-size:24px}
 .apps[data-list] .app-name{text-align:left;font-size:.95rem}
 
-/* Temporary sharing diagnostic, scoped away from the launcher. */
-.share-test a{color:#b9d5ff}
-.share-test p{font-size:.9rem;line-height:1.6;color:var(--hub-subtle)}
-.share-test-target{display:flex;align-items:center;gap:12px;margin:20px 0}
-.share-test-target img{border-radius:12px;object-fit:contain}
-.share-test section{display:grid;gap:10px}
-.share-test section p{margin:0 0 8px;font-size:.8rem}
-.share-test button,.share-test-action{display:block;min-height:48px;width:100%;padding:12px;text-align:left;border:1px solid var(--hub-border);border-radius:10px;background:#26364e;color:inherit;text-decoration:none}
-.share-test button:disabled{opacity:.5;cursor:default}
-#share-result{min-height:3em;overflow-wrap:anywhere}
-
 .header-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
 #theme-toggle{width:44px;height:44px;border:1px solid var(--hub-border);border-radius:12px;background:var(--hub-control);color:var(--hub-text);font-size:1.3rem;line-height:1;padding:0}
 #app-details{font-size:.82rem;overflow-wrap:anywhere;line-height:1.5}

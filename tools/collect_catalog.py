@@ -542,35 +542,27 @@ def validate_snapshot(data):
         urls.add(url)
 
 
-def load_categories(path=ROOT / 'catalog/app-categories.json'):
-    """Presentation labels only; never a discovery or admission authority."""
+def load_presentation(path=ROOT / 'catalog/app-presentation.json'):
+    """Display-only category and purpose, keyed by admitted app identity."""
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        raise CatalogError('INVALID_APP_CATEGORIES') from None
-    if not isinstance(data, dict) or any(
-            not re.fullmatch(r'repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*', ident)
-            or not isinstance(label, str) or title_text(label) != label
-            for ident, label in data.items()):
-        raise CatalogError('INVALID_APP_CATEGORIES')
+        raise CatalogError('INVALID_APP_PRESENTATION') from None
+    if not isinstance(data, dict):
+        raise CatalogError('INVALID_APP_PRESENTATION')
+    for ident, fields in data.items():
+        if (not re.fullmatch(r'repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*', ident)
+                or not isinstance(fields, dict) or not fields
+                or not set(fields) <= {'category', 'description'}
+                or ('category' in fields and (not isinstance(fields['category'], str)
+                    or title_text(fields['category']) != fields['category']))
+                or ('description' in fields and (not isinstance(fields['description'], str)
+                    or description_text(fields['description']) != fields['description']))):
+            raise CatalogError('INVALID_APP_PRESENTATION')
     return data
 
 
-def load_descriptions(path=ROOT / 'catalog/app-descriptions.json'):
-    """Curated public purpose summaries, keyed by app identity, not admission."""
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        raise CatalogError('INVALID_APP_DESCRIPTIONS') from None
-    if not isinstance(data, dict) or any(
-            not re.fullmatch(r'repo:[1-9][0-9]*:[a-z0-9][a-z0-9-]*', ident)
-            or not isinstance(value, str) or description_text(value) != value
-            for ident, value in data.items()):
-        raise CatalogError('INVALID_APP_DESCRIPTIONS')
-    return data
-
-
-def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None, categories=None, descriptions=None):
+def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=None, presentation=None):
     if previous is not None:
         validate_snapshot(previous)
     now = now or datetime.now(timezone.utc)
@@ -578,19 +570,17 @@ def collect(definitions, get_page=get_api_page, get=probe, now=None, previous=No
     rows = read_linked_rows(repository_path, get_page, per_page=PER_PAGE, max_pages=MAX_PAGES)
     repos = normalize_repositories(rows, observed)
     apps = discover(repos, definitions, observed, get, previous)
-    if categories is not None:
-        # Retained observations may be shared with previous. Copy before
-        # projecting current presentation metadata; never renew observation.
+    if presentation is not None:
+        # Retained observations may share the previous snapshot. Copy once;
+        # display metadata does not renew observation or admit a new app.
         apps = [dict(app) for app in apps]
         for app in apps:
+            fields = presentation.get(app['id'], {})
             app.pop('category', None)
-            label = title_text(categories.get(app['id']))
+            label = title_text(fields.get('category'))
             if label:
                 app['category'] = label
-    if descriptions is not None:
-        apps = [dict(app) for app in apps]
-        for app in apps:
-            value = description_text(descriptions.get(app['id']))
+            value = description_text(fields.get('description'))
             if value:
                 app['description'] = value
     # The generation clock is after observations in live mode.
@@ -637,9 +627,9 @@ def read_previous():
     return previous
 
 
-def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None, categories=None, descriptions=None):
+def collect_with_recovery(definitions, previous, allow_last_good, get_page=get_api_page, get=probe, now=None, presentation=None):
     try:
-        return collect(definitions, get_page, get, now, previous, categories, descriptions), False
+        return collect(definitions, get_page, get, now, previous, presentation), False
     except (ProbeUnavailable, MappedReadError):
         # Network/pagination failure is not an empty public list. Do not
         # fallback on integrity or explicit non-public repository errors.
@@ -663,7 +653,7 @@ def main():
     try:
         definitions = json.loads((ROOT / 'catalog/public-apps.json').read_text(encoding='utf-8'))
         previous = read_previous()
-        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good, categories=load_categories(), descriptions=load_descriptions())
+        data, fallback = collect_with_recovery(definitions, previous, args.allow_last_good, presentation=load_presentation())
         write_atomic(args.output, data)
     except CatalogError as error:
         parser.exit(1, 'Public catalog collection incomplete or invalid (' + str(error) + '); no new snapshot written.\n')
