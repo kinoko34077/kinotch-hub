@@ -33,6 +33,103 @@ def go_home(page):
     if not page.locator('#back').is_visible():page.locator('#home-handle').click()
     page.locator('#back').click()
 
+def verify_worker_upgrade(browser, engine):
+    # R5 research #11: real waiting/activation/cleanup, without keeping old
+    # release trees or fetching live apps. Serve the current shell and a
+    # synthetic predecessor with a distinct cache identity and CSS bytes.
+    import re
+    import hashlib
+    import urllib.parse
+    source=(ROOT/'preview/sw.js').read_text(encoding='utf-8')
+    match=re.search(r"const CACHE='(kinotch-hub-preview-[^']+)';",source)
+    assert match
+    current=match.group(1)
+    previous='kinotch-hub-preview-test-predecessor'
+    assert previous!=current
+    css=(ROOT/'preview/style.css').read_bytes()
+    state={'old':True}
+    fixture=catalog_fixture()
+    class UpgradeHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self,*args,**kwargs):
+            super().__init__(*args,directory=str(ROOT/'preview'),**kwargs)
+        def end_headers(self):
+            self.send_header('Cache-Control','no-store')
+            super().end_headers()
+        def log_message(self,*args):pass
+        def do_GET(self):
+            path=urllib.parse.urlsplit(self.path).path
+            if path=='/sw.js':
+                body=(source.replace(match.group(0),"const CACHE='"+previous+"';",1) if state['old'] else source).encode()
+                kind='application/javascript'
+            elif path=='/style.css':
+                body=css+b'\n/* synthetic predecessor */\n' if state['old'] else css
+                kind='text/css'
+            elif path=='/catalog.json':
+                body=json.dumps(fixture).encode();kind='application/json'
+            else:
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header('Content-Type',kind)
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            try:self.wfile.write(body)
+            except (BrokenPipeError,ConnectionResetError):pass
+    upgrade_server=http.server.ThreadingHTTPServer(('127.0.0.1',0),UpgradeHandler)
+    threading.Thread(target=upgrade_server.serve_forever,daemon=True).start()
+    url=f'http://127.0.0.1:{upgrade_server.server_port}/'
+    other='unrelated-app-test-cache'
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='allow')
+    try:
+        ctx.route('https://**/*',lambda route:route.abort())
+        page=ctx.new_page()
+        page.goto(url,wait_until='domcontentloaded')
+        expect(page.locator('#apps button')).to_have_count(4)
+        ids=page.locator('#apps button').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')
+        page.evaluate('navigator.serviceWorker.ready')
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_function('()=>!!navigator.serviceWorker.controller')
+        expect(page.locator('#apps button')).to_have_count(4)
+        page.evaluate("(key)=>caches.open(key).then(c=>c.put('unrelated-test',new Response('sentinel')))",other)
+        assert set(page.evaluate('caches.keys()'))=={previous,other}
+        state['old']=False
+        page.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update())')
+        page.wait_for_function('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.waiting)')
+        assert set(page.evaluate('caches.keys()'))=={previous,current,other}
+        page.close()
+        page=ctx.new_page()
+        page.goto(url,wait_until='domcontentloaded')
+        page.wait_for_function("([old,now])=>caches.keys().then(k=>!k.includes(old)&&k.includes(now))",arg=[previous,current])
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_function('()=>!!navigator.serviceWorker.controller')
+        assert set(page.evaluate('caches.keys()'))=={current,other}
+        records=page.evaluate("""async key=>{
+            const c=await caches.open(key),out={};
+            for(const req of await c.keys()){
+                const r=await c.match(req);
+                out[new URL(req.url).pathname]=Array.from(new Uint8Array(await r.arrayBuffer()));
+            }return out;
+        }""",current)
+        # The shell contract already asserts eleven distinct entries and reload
+        # requests. Here assert the actual installed bytes of every entry.
+        expected={'/','/index.html','/style.css','/app.js','/catalog-runtime.js',
+                  '/fixture.html','/manifest.webmanifest','/icon.svg',
+                  '/apple-touch-icon.png','/icon-192.png','/icon-512.png'}
+        assert set(records)==expected
+        for path,raw in records.items():
+            file=ROOT/'preview'/(path.lstrip('/') or 'index.html')
+            assert hashlib.sha256(bytes(raw)).digest()==hashlib.sha256(file.read_bytes()).digest(),path
+        assert page.evaluate("(key)=>caches.open(key).then(c=>c.match('unrelated-test')).then(r=>r.text())",other)=='sentinel'
+        expect(page.locator('#apps button')).to_have_count(4)
+        ctx.set_offline(True)
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#catalog-status')).to_contain_text('保存済み一覧')
+        expect(page.locator('#apps button')).to_have_count(4)
+        assert page.locator('#apps button').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')==ids
+        assert page.evaluate('()=>typeof CatalogRuntime.launchAllow==="function"')
+        print('PASS: '+engine+' worker upgrade waiting, old cache removal, unrelated cache preservation, exact shell bytes and offline catalog',flush=True)
+    finally:
+        ctx.close();upgrade_server.shutdown();upgrade_server.server_close()
+
 def verify_production_share(browser, engine):
     ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
     try:
@@ -1552,6 +1649,7 @@ try:
         assert page.locator('iframe').get_attribute('allow') is None
         go_home(page)
         ctx.close()
+        verify_worker_upgrade(browser,'chromium')
         verify_production_share(browser,'chromium')
         verify_theme_details(browser,'chromium')
         verify_wallpaper_menu_theme(browser,'chromium')
@@ -1564,6 +1662,7 @@ try:
         verify_mobile_matrix(browser,'chromium')
         browser.close()
         browser=p.webkit.launch()
+        verify_worker_upgrade(browser,'webkit')
         verify_production_share(browser,'webkit')
         verify_theme_details(browser,'webkit')
         verify_wallpaper_menu_theme(browser,'webkit')
