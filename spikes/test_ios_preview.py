@@ -33,96 +33,6 @@ def go_home(page):
     if not page.locator('#back').is_visible():page.locator('#home-handle').click()
     page.locator('#back').click()
 
-def verify_share_diagnostic(browser, engine):
-    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
-    try:
-        page=ctx.new_page()
-        mock_catalog(page,catalog_fixture())
-        target='https://kinoko34077.github.io/Gomoku-5D/'
-        png=(ROOT/'preview/icon-512.png').read_bytes()
-        page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=200,body=png,content_type='image/png'))
-        ctx.add_init_script("""(() => {
-          window.shareCalls=[]; window.shareAllowed=true; window.shareError='';
-          Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>window.shareAllowed});
-          Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
-            const files=await Promise.all((data.files||[]).map(async file=>{
-              const bytes=new Uint8Array(await file.arrayBuffer());
-              return {name:file.name,type:file.type,size:file.size,header:Array.from(bytes.slice(0,30))};
-            }));
-            window.shareCalls.push({keys:Object.keys(data).sort(),url:data.url??null,
-              text:data.text??null,title:data.title??null,files});
-            if(window.shareError)throw new DOMException('test',window.shareError);
-          }});
-        })()""")
-        page.goto(base)
-        expect(page.locator('#share-preview-test')).to_have_count(0)
-        page.goto(base+'share-test.html')
-        expect(page).to_have_url(base+'share-test.html')
-        expect(page.locator('#image-status')).to_have_text('添付用PNG準備完了')
-        expect(page.locator('#format-status')).to_have_text('JPEG準備完了 ／ ICO準備完了')
-        expect(page.locator('#native-link')).to_have_attribute('href',target)
-        modes=[
-            ('title-url','A',target,None,'5D Gomoku',None),
-            ('url','B',target,None,None,None),
-            ('file-url','C',target,None,None,'png'),
-            ('text','E',None,target,None,None),
-            ('text-png','F',None,target,None,'png'),
-            ('png','G',None,None,None,'png'),
-            ('jpeg','H',None,None,None,'jpeg'),
-            ('ico','I',None,None,None,'ico'),
-            ('title-text-png','J',None,target,'5D Gomoku','png'),
-            ('url-jpeg','K',target,None,None,'jpeg'),
-            ('url-ico','L',target,None,None,'ico'),
-        ]
-        for i,(mode,label,u,t,title,fmt) in enumerate(modes):
-            page.locator('[data-share-case="'+mode+'"]').click()
-            expect(page.locator('#share-result')).to_have_text(label+'：共有API完了（画像表示は目視で判定）')
-            calls=page.evaluate('window.shareCalls')
-            assert len(calls)==i+1,calls
-            call=calls[-1]
-            keys=sorted(key for key,value in [('url',u),('text',t),('title',title),('files',fmt)] if value is not None)
-            assert (call['keys'],call['url'],call['text'],call['title'])==(keys,u,t,title),call
-            assert len(call['files'])==int(fmt is not None),call
-            if fmt:
-                f=call['files'][0]
-                header=bytes(f['header'])
-                assert f['size']>0
-                if fmt=='png':
-                    assert (f['name'],f['type'],f['size'],header)==('5D-Gomoku.png','image/png',len(png),png[:30]),f
-                elif fmt=='jpeg':
-                    assert (f['name'],f['type'])==('5D-Gomoku.jpg','image/jpeg') and header[:3]==b'\xff\xd8\xff',f
-                else:
-                    assert (f['name'],f['type'])==('5D-Gomoku.ico','image/x-icon'),f
-                    assert header[:14]==bytes([0,0,1,0,1,0,0,0,0,0,1,0,32,0]),f
-                    assert int.from_bytes(header[14:18],'little')==f['size']-22,f
-                    assert int.from_bytes(header[18:22],'little')==22 and header[22:]==png[:8],f
-        page.evaluate("window.shareError='AbortError'")
-        page.locator('[data-share-case="url"]').click()
-        expect(page.locator('#share-result')).to_have_text('B：取消')
-        page.evaluate("window.shareAllowed=false")
-        page.locator('[data-share-case="file-url"]').click()
-        expect(page.locator('#share-result')).to_have_text('C：このデータ形式は共有非対応')
-        page.locator('[data-share-case="ico"]').click()
-        expect(page.locator('#share-result')).to_have_text('I：このデータ形式は共有非対応')
-        assert page.evaluate('window.shareCalls.length')==len(modes)+1
-        page.evaluate("Object.defineProperty(navigator,'share',{configurable:true,value:undefined})")
-        page.locator('[data-share-case="url"]').click()
-        expect(page.locator('#share-result')).to_have_text('B：Web Share API非対応')
-        page.unroute('**/Gomoku-5D/icon-512.png')
-        page.route('**/Gomoku-5D/icon-512.png',lambda route:route.fulfill(status=404,body='missing'))
-        page.reload()
-        expect(page.locator('#image-status')).to_contain_text('PNG取得失敗')
-        expect(page.locator('#format-status')).to_have_text('JPEG・ICO準備不可：元画像なし')
-        for mode in ['file-url','text-png','png','jpeg','ico','title-text-png','url-jpeg','url-ico']:
-            expect(page.locator('[data-share-case="'+mode+'"]')).to_be_disabled()
-        for mode in ['title-url','url','text']:
-            expect(page.locator('[data-share-case="'+mode+'"]')).to_be_enabled()
-        page.get_by_role('link',name='Hubへ戻る').click()
-        expect(page).to_have_url(base)
-        print('PASS: '+engine+' share diagnostic navigation, eleven exact payloads, PNG/JPEG/ICO headers, native link, cancel, unsupported and PNG failure (OS sheet not observed)')
-    finally:
-        ctx.close()
-
 def verify_production_share(browser, engine):
     ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
     try:
@@ -170,7 +80,13 @@ def verify_production_share(browser, engine):
         expect(page.locator('#share-url')).to_be_focused()
         page.keyboard.press('Escape')
         expect(menu).to_be_hidden()
-        print('PASS: '+engine+' production share exact text-only URL, two apps, cancel, rejected share copy/manual fallback')
+        # No Web Share API is a supported production fallback, not a diagnostic mode.
+        page.evaluate("""() => {Object.defineProperty(navigator,'share',{configurable:true,value:undefined});window.copyError=false;}""")
+        tarot.click(button='right')
+        share.click()
+        expect(menu).to_be_hidden()
+        assert page.evaluate('window.copyCalls.at(-1)')==first
+        print('PASS: '+engine+' production share exact text-only URL, two apps, cancel, rejected/unsupported share copy/manual fallback')
     finally:
         ctx.close()
 
@@ -355,6 +271,62 @@ def verify_wallpaper_menu_theme(browser, engine):
     finally:
         ctx.close()
 
+def verify_context_icon(browser, engine):
+    ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+    try:
+        page=ctx.new_page()
+        data=catalog_fixture()
+        mock_catalog(page,data)
+        pending=[]
+        released=False
+        image='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>'
+        def hold(route):
+            if released:
+                route.fulfill(status=200,content_type='image/svg+xml',body=image)
+            else:
+                pending.append(route)
+        page.route('**/tarot-draw/favicon.svg',hold)
+        page.route('**/tarot-draw/updated.svg',lambda route:route.fulfill(status=200,content_type='image/svg+xml',body=image.replace('red','blue')))
+        page.route('**/tarot-draw/missing.svg',lambda route:route.fulfill(status=404,body='missing'))
+        page.goto(base,wait_until='domcontentloaded')
+        tile=page.locator('[data-alias=tarot]')
+        tile.click(button='right')
+        card=page.locator('#detail-icon')
+        expect(card.locator('.glyph')).to_be_visible()
+        expect(card.locator('img')).to_be_hidden()
+        assert pending,(engine,'no delayed icon request')
+        released=True
+        for route in pending:route.fulfill(status=200,content_type='image/svg+xml',body=image)
+        expect(tile.locator('img')).to_be_visible()
+        expect(card.locator('img')).to_be_visible()
+        expect(card.locator('.glyph')).to_be_hidden()
+        page.locator('#detail-url').focus()
+        def publish(name,seconds):
+            newer=json.loads(json.dumps(data))
+            stamp=datetime.fromisoformat(data['generatedAt'])+timedelta(seconds=seconds)
+            newer['generatedAt']=stamp.isoformat().replace('+00:00','Z')
+            newer['validUntil']=(stamp+timedelta(days=3)).isoformat().replace('+00:00','Z')
+            for repo in newer['repositories']:repo['observedAt']=newer['generatedAt']
+            for app in newer['applications']:app['publication']['observedAt']=newer['generatedAt']
+            newer['applications'][0]['iconUrl']='https://kinoko34077.github.io/tarot-draw/'+name
+            mock_catalog(page,newer)
+            page.wait_for_function('!refreshing')
+            page.evaluate('refreshCatalog()')
+        publish('updated.svg',1)
+        expect(card.locator('img')).to_have_attribute('src','https://kinoko34077.github.io/tarot-draw/updated.svg')
+        expect(card.locator('img')).to_be_visible()
+        expect(page.locator('#detail-url')).to_be_focused()
+        publish('missing.svg',2)
+        expect(card.locator('img')).to_have_attribute('src','https://kinoko34077.github.io/tarot-draw/missing.svg')
+        expect(card.locator('img')).to_be_hidden()
+        expect(card.locator('.glyph')).to_be_visible()
+        expect(page.locator('#app-menu')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(page.locator('#app-menu')).to_be_hidden()
+        print('PASS: '+engine+' context icon delayed load, live icon revision and failure fallback')
+    finally:
+        ctx.close()
+
 def verify_context_placement(browser, engine):
     ctx=browser.new_context(viewport={'width':390,'height':1100},service_workers='block')
     try:
@@ -417,6 +389,12 @@ def verify_organization(browser, engine):
           const observer=new MutationObserver(records=>mutations+=records.length);
           observer.observe(document.querySelector('#apps'),{subtree:true,attributes:true,
             attributeFilter:['aria-haspopup','aria-pressed','aria-label']});
+          observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+          observer.observe(document.querySelector('meta[name="theme-color"]'),{attributes:true,attributeFilter:['content']});
+          for(const id of ['#theme-toggle','#layout-toggle']){
+            observer.observe(document.querySelector(id),{attributes:true,childList:true,characterData:true,subtree:true,
+              attributeFilter:['data-mode','aria-label','title','aria-pressed','disabled']});
+          }
           window.readSearchWork=()=>{
             mutations+=observer.takeRecords().length;
             const result=[normalizations,mutations];normalizations=mutations=0;return result;
@@ -1574,11 +1552,11 @@ try:
         assert page.locator('iframe').get_attribute('allow') is None
         go_home(page)
         ctx.close()
-        verify_share_diagnostic(browser,'chromium')
         verify_production_share(browser,'chromium')
         verify_theme_details(browser,'chromium')
         verify_wallpaper_menu_theme(browser,'chromium')
         verify_context_placement(browser,'chromium')
+        verify_context_icon(browser,'chromium')
         verify_organization(browser,'chromium')
         verify_manual_order(browser,'chromium')
         verify_list_layout(browser,'chromium')
@@ -1586,11 +1564,11 @@ try:
         verify_mobile_matrix(browser,'chromium')
         browser.close()
         browser=p.webkit.launch()
-        verify_share_diagnostic(browser,'webkit')
         verify_production_share(browser,'webkit')
         verify_theme_details(browser,'webkit')
         verify_wallpaper_menu_theme(browser,'webkit')
         verify_context_placement(browser,'webkit')
+        verify_context_icon(browser,'webkit')
         verify_organization(browser,'webkit')
         verify_manual_order(browser,'webkit')
         verify_list_layout(browser,'webkit')

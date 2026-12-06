@@ -31,25 +31,31 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((app['id'],app['canonicalUrl'],app['iconUrl']),('repo:1:main',base,base+'icon.svg'))
     def test_categories_are_optional_and_do_not_admit_apps(self):
         base=c.PAGES+'/example/'
-        labels={'repo:1:main':'音楽・音響','repo:2:main':'未公開候補'}
-        data=c.collect([],one_page([repo(),repo(2,'other',False)]),app_get(base),NOW,categories=labels)
+        labels={'repo:1:main':{'category':'音楽・音響'},'repo:2:main':{'category':'未公開候補'}}
+        data=c.collect([],one_page([repo(),repo(2,'other',False)]),app_get(base),NOW,presentation=labels)
         self.assertEqual(len(data['applications']),1)
         self.assertEqual(data['applications'][0]['category'],'音楽・音響')
         self.assertEqual(data['applications'][0]['id'],'repo:1:main')
         old=copy.deepcopy(data)
-        retained=c.collect([],one_page([repo()]),lambda *_:b'<title>temporary</title>',NOW,previous=data,categories={})
+        retained=c.collect([],one_page([repo()]),lambda *_:b'<title>temporary</title>',NOW,previous=data,presentation={})
         self.assertNotIn('category',retained['applications'][0])
         self.assertEqual(retained['applications'][0]['publication'],old['applications'][0]['publication'])
         self.assertEqual(data,old)
         self.assertNotIn('category',c.collect([],one_page([repo()]),app_get(base),NOW)['applications'][0])
-        self.assertIsNone(c.collect([],one_page([repo()]),app_get(base),NOW,categories={'repo:1:main':'\x00'})['applications'][0].get('category'))
-    def test_category_definition_validation(self):
-        self.assertEqual(c.load_categories().get('repo:1416615773:main'),'音楽・音響')
+        self.assertIsNone(c.collect([],one_page([repo()]),app_get(base),NOW,presentation={'repo:1:main':{'category':'\x00'}})['applications'][0].get('category'))
+    def test_presentation_definition_validation(self):
+        self.assertEqual(c.load_presentation()['repo:1416615773:main']['category'],'音楽・音響')
         with tempfile.TemporaryDirectory() as d:
-            path=Path(d)/'categories.json'
-            for bad in ([],{'bad':'text'},{'repo:1:main':None},{'repo:1:main':'  '},{'repo:1:main':' x'},{'repo:1:main':'\x00'}):
+            path=Path(d)/'presentation.json'
+            for bad in ([],{'bad':{'category':'text'}},{'repo:1:main':None},{'repo:1:main':{}},
+                        {'repo:1:main':{'category':'  '}},{'repo:1:main':{'category':' x'}},
+                        {'repo:1:main':{'description':'\x00'}},{'repo:1:main':{'description':None}},
+                        {'repo:1:main':{'iconUrl':'not a display field'}}):
                 path.write_text(json.dumps(bad),encoding='utf-8')
-                with self.subTest(bad=bad),self.assertRaises(c.CatalogError):c.load_categories(path)
+                with self.subTest(bad=bad),self.assertRaises(c.CatalogError):c.load_presentation(path)
+            valid={'repo:1:main':{'category':'分類'},'repo:2:main':{'description':'説明'}}
+            path.write_text(json.dumps(valid),encoding='utf-8')
+            self.assertEqual(c.load_presentation(path),valid)
     def test_public_descriptions_and_curated_purpose(self):
         base=c.PAGES+'/example/'
         def get(url,kind):
@@ -59,11 +65,12 @@ class CatalogTests(unittest.TestCase):
         data=c.collect([],one_page([repo()]),get,NOW)
         self.assertEqual(data['applications'][0]['description'],'Public description')
         self.assertNotIn('description',data['repositories'][0])
-        projected=c.collect([],one_page([repo(),repo(2,'unpublished',False)]),get,NOW,descriptions={'repo:1:main':'Curated purpose','repo:2:main':'Must not admit'})
+        projected=c.collect([],one_page([repo(),repo(2,'unpublished',False)]),get,NOW,presentation={'repo:1:main':{'description':'Curated purpose','category':'用途'},'repo:2:main':{'description':'Must not admit'}})
         self.assertEqual(len(projected['applications']),1)
         self.assertEqual(projected['applications'][0]['description'],'Curated purpose')
+        self.assertEqual(projected['applications'][0]['category'],'用途')
         self.assertEqual(data['applications'][0]['description'],'Public description')
-        self.assertIn('repo:1235346464:main',c.load_descriptions())
+        self.assertIn('description',c.load_presentation()['repo:1235346464:main'])
         for bad in ('', ' ', '\x00', '\ud800', 'a'*301, 1, None):
             self.assertIsNone(c.description_text(bad))
         metadata=c.html_metadata(b'<head><meta name="description" content=" "><meta property="og:description" content="OG"></head>')

@@ -9,6 +9,7 @@ const manualShare=document.querySelector('#manual-share'),shareUrl=document.quer
 const detailToggle=document.querySelector('#menu-details'),detailPanel=document.querySelector('#app-details');
 const detailIcon=document.querySelector('#detail-icon'),detailName=document.querySelector('#detail-name'),detailCategory=document.querySelector('#detail-category'),detailDescription=document.querySelector('#detail-description'),detailUrl=document.querySelector('#detail-url'),detailRepo=document.querySelector('#detail-repo'),detailNoRepo=document.querySelector('#detail-no-repo'),detailRepoDescription=document.querySelector('#detail-repo-description');
 const previewCard=document.querySelector('#context-preview'),actionCard=document.querySelector('#context-actions');
+let detailIconSource=null;
 const detailsReady=!!(detailPanel&&detailCategory&&detailDescription&&detailUrl&&detailRepo);
 if(detailToggle)detailToggle.hidden=true;
 function setDetailsOpen(open){
@@ -30,8 +31,8 @@ function updateDetails(app){
   else{detailRepo.removeAttribute('href');set(detailRepo,'');}
   set(detailRepoDescription,app.repositoryDescription||'');
   const source=selected?.button.querySelector('.app-icon');
-  if(detailIcon&&source&&detailIcon.dataset.appId!==app.id){
-    detailIcon.dataset.appId=app.id;detailIcon.replaceChildren(source.cloneNode(true));
+  if(detailIcon&&source&&detailIconSource!==source){
+    detailIconSource=source;detailIcon.replaceChildren(createAppIcon(app));
   }
 }
 let sourceButton=null,selected=null,press=null,blockedClick=null,backdropPressed=false;
@@ -146,7 +147,7 @@ function closeMenu(restoreFocus=true){
   const old=selected;selected=null;setDetailsOpen(false);
   old?.button.setAttribute('aria-expanded','false');
   if(menu.open)menu.close();
-  if(detailIcon){detailIcon.replaceChildren();delete detailIcon.dataset.appId;}
+  if(detailIcon){detailIcon.replaceChildren();detailIconSource=null;}
   if(restoreFocus&&!home.hidden)old?.button.focus();
 }
 menu.addEventListener('cancel',e=>{e.preventDefault();closeMenu();});
@@ -308,15 +309,18 @@ function updateViewCategories(){
 }
 let renderedTiles=new Map();
 function sameAppearance(a,b){return a.url===b.url&&a.title===b.title&&a.iconUrl===b.iconUrl&&a.glyph===b.glyph&&a.alias===b.alias;}
-function createTile(app){
-  const button=document.createElement('button');button.type='button';button.className='tile';button.dataset.appId=app.id; if(app.alias)button.dataset.alias=app.alias;
-  button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');button.setAttribute('aria-describedby','gesture-hint');
+function createAppIcon(app){
   const icon=document.createElement('span');icon.className='app-icon';icon.setAttribute('aria-hidden','true');
   const glyph=document.createElement('span');glyph.className='glyph';glyph.textContent=app.glyph;icon.append(glyph);
   if(app.iconUrl){const img=document.createElement('img');img.alt='';img.draggable=false;img.referrerPolicy='no-referrer';img.hidden=true;
     img.addEventListener('load',()=>{img.hidden=false;glyph.hidden=true;});
     img.addEventListener('error',()=>{img.hidden=true;glyph.hidden=false;});img.src=app.iconUrl;icon.append(img);}
-  const title=document.createElement('span');title.className='app-name';title.textContent=app.title;button.append(icon,title);
+  return icon;
+}
+function createTile(app){
+  const button=document.createElement('button');button.type='button';button.className='tile';button.dataset.appId=app.id; if(app.alias)button.dataset.alias=app.alias;
+  button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');button.setAttribute('aria-describedby','gesture-hint');
+  const title=document.createElement('span');title.className='app-name';title.textContent=app.title;button.append(createAppIcon(app),title);
   button.addEventListener('pointerdown',e=>{
     blockedClick=null;clearPress();
     if(manualDraft!==null){
@@ -367,15 +371,24 @@ function updateLayout(){
   if(!layoutToggle)return;
   const list=preferences.layout==='list';
   appList.toggleAttribute('data-list',list);
-  layoutToggle.hidden=false;layoutToggle.disabled=manualDraft!==null;
-  layoutToggle.setAttribute('aria-pressed',String(list));
-  layoutToggle.textContent=list?'▦ グリッド':'☰ リスト';
+  layoutToggle.hidden=false;
+  const disabled=manualDraft!==null,label=list?'▦ グリッド':'☰ リスト';
+  if(layoutToggle.disabled!==disabled)layoutToggle.disabled=disabled;
+  if(layoutToggle.getAttribute('aria-pressed')!==String(list))layoutToggle.setAttribute('aria-pressed',String(list));
+  if(layoutToggle.textContent!==label)layoutToggle.textContent=label;
 }
 function applyTheme(){
   const mode=preferences.theme,effective=mode==='system'?(systemTheme.matches?'dark':'light'):mode;
-  document.documentElement.dataset.theme=effective;
-  document.querySelector('meta[name="theme-color"]').content=effective==='dark'?'#111827':'#f0f4fa';
-  if(themeToggle){themeToggle.hidden=false;themeToggle.dataset.mode=mode;themeToggle.textContent=themeIcons[mode];themeToggle.setAttribute('aria-label','現在 '+themeLabels[mode]+'。押すと表示モードを切替');themeToggle.title='現在: '+themeLabels[mode];}
+  if(document.documentElement.dataset.theme!==effective)document.documentElement.dataset.theme=effective;
+  const meta=document.querySelector('meta[name="theme-color"]'),color=effective==='dark'?'#111827':'#f0f4fa';
+  if(meta.content!==color)meta.content=color;
+  if(themeToggle){
+    themeToggle.hidden=false;
+    if(themeToggle.dataset.mode!==mode){
+      themeToggle.dataset.mode=mode;themeToggle.textContent=themeIcons[mode];
+      themeToggle.setAttribute('aria-label','現在 '+themeLabels[mode]+'。押すと表示モードを切替');themeToggle.title='現在: '+themeLabels[mode];
+    }
+  }
 }
 function renderApps(){
   applyTheme();updateViewCategories();updateManualControls();updateLayout();
