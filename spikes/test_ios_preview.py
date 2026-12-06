@@ -115,6 +115,31 @@ def verify_worker_upgrade(browser, engine):
         }""",arg=[url,previous,current])
         keys=observer.evaluate('caches.keys()')
         assert set(keys)=={current,other},(engine,'post-activation',keys)
+        # A late failed fetch from the retired worker must not recreate its
+        # deleted generation. Invoke the same handler with real CacheStorage
+        # and deterministic network failures, independent of browser timing.
+        predecessor=source.replace(match.group(0),"const CACHE='"+previous+"';",1)
+        outcomes=observer.evaluate("""async ([source,scope])=>{
+            const results=[];
+            for(const reject of [false,true]){
+                let handler,pending;
+                const worker={registration:{scope},addEventListener:(kind,fn)=>{
+                    if(kind==='fetch')handler=fn;
+                }};
+                const fetcher=async()=>{
+                    if(reject)throw new Error('synthetic network failure');
+                    return new Response('unavailable',{status:503});
+                };
+                new Function('self','caches','fetch',source)(worker,caches,fetcher);
+                handler({request:new Request(scope+'style.css'),
+                    respondWith:p=>{pending=p}});
+                const response=await pending;
+                results.push([response.type,response.status,await caches.keys()]);
+            }
+            return results;
+        }""",[predecessor,url])
+        assert [(kind,status) for kind,status,_ in outcomes]==[('default',503),('error',0)],outcomes
+        assert all(set(keys)=={current,other} for _,_,keys in outcomes),outcomes
         page=ctx.new_page()
         page.goto(url,wait_until='domcontentloaded')
         page.wait_for_function('()=>!!navigator.serviceWorker.controller')
@@ -145,7 +170,7 @@ def verify_worker_upgrade(browser, engine):
         expect(page.locator('#apps button')).to_have_count(4)
         assert page.locator('#apps button').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')==ids
         assert page.evaluate('()=>typeof CatalogRuntime.launchAllow==="function"')
-        print('PASS: '+engine+' worker upgrade waiting, old cache removal, unrelated cache preservation, exact shell bytes and offline catalog',flush=True)
+        print('PASS: '+engine+' worker upgrade waiting, old cache removal, no recreation on late fetch, unrelated cache preservation, exact shell bytes and offline catalog',flush=True)
     finally:
         ctx.close();upgrade_server.shutdown();upgrade_server.server_close()
 
