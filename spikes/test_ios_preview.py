@@ -122,7 +122,7 @@ def verify_worker_upgrade(browser, engine):
         expect(page.locator('#apps button')).to_have_count(4)
         ctx.set_offline(True)
         page.reload(wait_until='domcontentloaded')
-        expect(page.locator('#catalog-status')).to_contain_text('保存済み一覧')
+        expect(page.locator('#catalog-status')).to_contain_text('保持済み一覧')
         expect(page.locator('#apps button')).to_have_count(4)
         assert page.locator('#apps button').evaluate_all('(xs)=>xs.map(x=>x.dataset.appId).sort()')==ids
         assert page.evaluate('()=>typeof CatalogRuntime.launchAllow==="function"')
