@@ -40,6 +40,7 @@ def verify_worker_upgrade(browser, engine):
     import re
     import hashlib
     import urllib.parse
+    import time
     source=(ROOT/'preview/sw.js').read_text(encoding='utf-8')
     match=re.search(r"const CACHE='(kinotch-hub-preview-[^']+)';",source)
     assert match
@@ -83,6 +84,20 @@ def verify_worker_upgrade(browser, engine):
     origin=f'http://127.0.0.1:{upgrade_server.server_port}/'
     url=origin+'preview/'
     other='unrelated-app-test-cache'
+    def await_state(page, expression, arg=None):
+        # Explicitly resolve async predicates; wait_for_function may treat a
+        # returned Promise as truthy before the actual predicate resolves.
+        until=time.monotonic()+30
+        while time.monotonic()<until:
+            if page.evaluate(expression,arg) is True:
+                return
+            page.wait_for_timeout(100)
+        detail=page.evaluate("""async scope=>{
+            const r=await navigator.serviceWorker.getRegistration(scope);
+            return {active:r?.active?.state,waiting:r?.waiting?.state,
+                installing:r?.installing?.state,keys:await caches.keys()};
+        }""",url)
+        raise AssertionError((engine,'SW state timeout',detail))
     ctx=browser.new_context(viewport={'width':390,'height':844},service_workers='allow')
     try:
         ctx.route('https://**/*',lambda route:route.abort())
@@ -104,15 +119,15 @@ def verify_worker_upgrade(browser, engine):
         assert observer.evaluate('()=>navigator.serviceWorker.controller===null')
         state['old']=False
         page.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update())')
-        page.wait_for_function('()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.waiting)')
+        await_state(page,'()=>navigator.serviceWorker.getRegistration().then(r=>!!r?.waiting)')
         assert set(page.evaluate('caches.keys()'))=={previous,current,other}
         page.close()
-        observer.wait_for_function("""async ([scope,old,now])=>{
+        await_state(observer,"""async ([scope,old,now])=>{
             const r=await navigator.serviceWorker.getRegistration(scope);
             const keys=await caches.keys();
             return r?.active?.state==='activated'&&!r.waiting&&!r.installing
                 &&!keys.includes(old)&&keys.includes(now);
-        }""",arg=[url,previous,current])
+        }""",[url,previous,current])
         keys=observer.evaluate('caches.keys()')
         assert set(keys)=={current,other},(engine,'post-activation',keys)
         # A late failed fetch from the retired worker must not recreate its
