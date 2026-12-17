@@ -170,6 +170,40 @@ shareButton.addEventListener('click',async()=>{
   catch{if(selected===current&&menu.open){manualShare.hidden=false;shareUrl.value=url;positionMenu();shareUrl.focus();shareUrl.select();}}
 });
 const appList=document.querySelector('#apps');
+// One launcher, two presentation scopes. The stable repository ID groups
+// all its tools without granting any new admission or launch capability.
+const miscRepositoryPrefix='repo:1495018740:';
+const launcherEntries=items=>items.filter(app=>app.id!==miscRepositoryPrefix+'main');
+const groupOf=app=>app.id.startsWith(miscRepositoryPrefix)?'tools':'apps';
+const scopeControl=document.querySelector('#launcher-scopes');
+const scopeButtons=[...scopeControl?.querySelectorAll('button[data-scope]')||[]];
+const scopesReady=scopeButtons.length===2&&!diagnostic;
+let activeScope=scopesReady&&location.hash==='#tools'?'tools':'apps',scopesSeen=activeScope==='tools';
+const scopeFilters=new Map();
+const inScope=app=>!scopesReady||groupOf(app)===activeScope;
+const scopedApps=()=>apps.filter(inScope);
+function updateScopeControls(){
+  if(!scopesReady)return;
+  scopesSeen||=apps.some(app=>groupOf(app)==='tools');
+  scopeControl.hidden=!scopesSeen;
+  for(const button of scopeButtons){
+    button.disabled=manualDraft!==null;
+    const pressed=String(button.dataset.scope===activeScope);
+    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+  }
+  appList.setAttribute('aria-label',activeScope==='tools'?'Misc Tools一覧':'アプリ一覧');
+}
+function switchScope(scope,writeURL=true){
+  if(!scopesReady||!['apps','tools'].includes(scope)||scope===activeScope||manualDraft!==null)return;
+  scopeFilters.set(activeScope,{query:searchInput?.value||'',view:viewControl?.value||'all'});
+  if(press)blockedClick=press.button;clearPress();
+  activeScope=scope;scopesSeen=true;
+  const filters=scopeFilters.get(scope)||{query:'',view:'all'};
+  if(searchInput)searchInput.value=filters.query;
+  if(organizationReady)updateViewCategories(filters.view);
+  if(writeURL)try{history.replaceState(history.state,'',scope==='tools'?'#tools':location.pathname+location.search);}catch{}
+  renderApps();
+}
 const searchInput=document.querySelector('#app-query'),searchClear=document.querySelector('#search-clear'),searchStatus=document.querySelector('#search-status');
 function normalizeSearch(value){return value.normalize('NFKC').toLowerCase();}
 function searchTerms(){return normalizeSearch(searchInput?.value||'').trim().split(/\s+/u).filter(Boolean);}
@@ -230,10 +264,15 @@ function updateFavoriteAction(app){
   favoriteAction.hidden=!organizationReady||!validPreferenceId(app?.id);
   if(!favoriteAction.hidden)favoriteAction.textContent=preferences.favorites.has(app.id)?'お気に入りから解除':'お気に入りに追加';
 }
-function manualSequence(order=manualDraft??preferences.manualOrder){
-  const available=apps.filter(app=>validPreferenceId(app.id)).map(app=>app.id);
+function sequenceFor(items,order){
+  const available=items.filter(app=>validPreferenceId(app.id)).map(app=>app.id);
   const present=new Set(available),kept=[...new Set(order.filter(id=>present.has(id)))],known=new Set(kept);
   return [...kept,...available.filter(id=>!known.has(id))];
+}
+function manualSequence(order=manualDraft??preferences.manualOrder){return sequenceFor(scopedApps(),order);}
+function mergeScopeOrder(scoped,global=sequenceFor(apps,preferences.manualOrder)){
+  const ids=new Set(scoped);let i=0;
+  return global.map(id=>ids.has(id)?scoped[i++]:id);
 }
 function clearManualDrag(){
   if(!manualDrag)return;
@@ -257,7 +296,7 @@ function updateManualControls(){
   if(!manualReady)return;
   const active=sortControl.value==='manual',full=viewControl.value==='all'&&!searchTerms().length;
   if(manualDraft!==null&&(!active||!full)){clearManualDrag();manualDraft=null;manualSelectedId=null;}
-  const editing=manualDraft!==null,available=apps.some(app=>validPreferenceId(app.id));
+  const editing=manualDraft!==null,available=scopedApps().some(app=>validPreferenceId(app.id));
   if(manualSelectedId&&!apps.some(a=>a.id===manualSelectedId))manualSelectedId=null;
   manualTools.hidden=!active;manualTools.toggleAttribute('data-editing',editing);
   appList.toggleAttribute('data-editing',editing);
@@ -273,14 +312,14 @@ function finishManual(save){
   clearManualDrag();
   if(save){
     const order=manualSequence();refreshPreferences();
-    preferences.manualOrder=order.slice(0,4000);preferences.manualActive=true;savePreferences();
+    preferences.manualOrder=mergeScopeOrder(order).slice(0,4000);preferences.manualActive=true;savePreferences();
   }
   manualDraft=null;manualSelectedId=null;renderApps();manualEdit.focus({preventScroll:true});
 }
 function orderedApps(){
   const sort=sortControl?.value;
   if(sort==='manual'&&manualReady){
-    const rank=new Map(manualSequence().map((id,i)=>[id,i]));
+    const rank=new Map(mergeScopeOrder(manualSequence()).map((id,i)=>[id,i]));
     return [...apps].sort((a,b)=>(rank.get(a.id)??-1)-(rank.get(b.id)??-1));
   }
   if(sort!=='recent'&&sort!=='frequency')return apps;
@@ -290,16 +329,15 @@ function orderedApps(){
     (preferences.history.get(b.id)||0)-(preferences.history.get(a.id)||0):
     (recent(a.id)===recent(b.id)?0:recent(a.id)<recent(b.id)?-1:1));
 }
-function updateViewCategories(){
+function updateViewCategories(old=viewControl?.value||'all'){
   if(!organizationReady||!categoryOptions)return;
-  const old=viewControl.value;
-  const catalogApps=apps.filter(app=>validPreferenceId(app.id));
+  const catalogApps=scopedApps().filter(app=>validPreferenceId(app.id));
   const labels=new Set(catalogApps.map(app=>app.category).filter(Boolean));
   if(old.startsWith('category:'))labels.add(old.slice('category:'.length));
   const options=[...labels].sort((a,b)=>a.localeCompare(b,'ja')).map(label=>['category:'+label,label]);
   if(catalogApps.some(app=>!app.category)||old==='unclassified')options.push(['unclassified','未分類']);
   const signature=JSON.stringify(options);
-  if(categoryOptions.dataset.signature===signature)return;
+  if(categoryOptions.dataset.signature===signature){if(viewControl.value!==old)viewControl.value=old;return;}
   categoryOptions.dataset.signature=signature;
   categoryOptions.replaceChildren(...options.map(([value,label])=>{
     const option=document.createElement('option');option.value=value;option.textContent=label;return option;
@@ -391,7 +429,7 @@ function applyTheme(){
   }
 }
 function renderApps(){
-  applyTheme();updateViewCategories();updateManualControls();updateLayout();
+  applyTheme();updateViewCategories();updateManualControls();updateLayout();updateScopeControls();
   const focused=document.activeElement?.dataset?.appId;
   const previous=renderedTiles,next=new Map(),desired=[];
   for(const app of orderedApps()){
@@ -420,7 +458,7 @@ function renderApps(){
     if(editable){button.removeAttribute('aria-haspopup');if(button.getAttribute('aria-pressed')!==String(chosen))button.setAttribute('aria-pressed',String(chosen));}
     else{if(button.getAttribute('aria-haspopup')!=='dialog')button.setAttribute('aria-haspopup','dialog');button.removeAttribute('aria-pressed');}
     if(favorite){const label=app.title+'（お気に入り）';if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);}else button.removeAttribute('aria-label');
-    const hidden=!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id))||
+    const hidden=!inScope(app)||!terms.every(term=>haystack.includes(term))||(view==='favorites'&&!favorite)||(view==='recent'&&!preferences.history.has(app.id))||
       (view.startsWith('category:')&&app.category!==view.slice('category:'.length))||
       (view==='unclassified'&&(!validPreferenceId(app.id)||!!app.category));
     if(button.hidden!==hidden){button.hidden=hidden;changed=true;}
@@ -429,7 +467,7 @@ function renderApps(){
   if(changed&&press){blockedClick=press.button;clearPress();}
   if(searchInput&&searchClear&&searchStatus){
     searchClear.disabled=manualDraft!==null||searchInput.value==='';
-    searchStatus.hidden=(!terms.length&&view==='all')||(!snapshot&&!diagnostic);
+    searchStatus.hidden=(!terms.length&&view==='all'&&!(activeScope==='tools'&&!visible.length))||(!snapshot&&!diagnostic);
     const message=visible.length?visible.length+'件のアプリ':'該当するアプリがありません';
     if(searchStatus.textContent!==message)searchStatus.textContent=message;
   }
@@ -476,10 +514,10 @@ function renderRepositories(data){
 function displayCatalog(next,replaceEqual=false){
   if(!snapshot||next.generated>snapshot.generated||
       (replaceEqual&&next.generated===snapshot.generated&&next.data!==snapshot.data)){
-    snapshot=next;apps=[...initialApps(),...next.items];renderApps();renderRepositories(next.data);
+    snapshot=next;apps=[...initialApps(),...launcherEntries(next.items)];renderApps();renderRepositories(next.data);
   }
   const active=snapshot;const age=Date.now()-active.generated;
-  catalogStatus.textContent=(next.source==='cached'?'保持済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+active.items.length+'件'+(active.held?' · 確認保留 '+active.held+'件':'');
+  catalogStatus.textContent=(next.source==='cached'?'保持済み一覧 · ':'')+(Date.now()>=active.expires||age>30*3600000?'更新遅延 · ':'')+'更新 '+new Date(active.generated).toLocaleString('ja-JP')+' · '+launcherEntries(active.items).length+'件'+(active.held?' · 確認保留 '+active.held+'件':'');
 }
 async function refreshCatalog(){
   if(refreshing)return;refreshing=true;lastRefresh=Date.now();
@@ -548,6 +586,13 @@ if(organizationReady){
     refreshPreferences();applyTheme();if(!home.hidden)renderApps();
   });
 }
+for(const button of scopeButtons)button.addEventListener('click',()=>switchScope(button.dataset.scope));
+window.addEventListener('hashchange',()=>{
+  if(!scopesReady||location.hash==='#fixture')return;
+  const scope=location.hash==='#tools'?'tools':'apps';
+  if(scope!==activeScope&&manualDraft!==null)finishManual(false);
+  switchScope(scope,false);
+});
 renderApps();refreshCatalog();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-lastRefresh>300000)refreshCatalog();}});
 document.addEventListener('pointermove',e=>{if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)clearPress();},{passive:true});
