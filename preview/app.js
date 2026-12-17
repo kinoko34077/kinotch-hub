@@ -185,13 +185,15 @@ const scopedApps=()=>apps.filter(inScope);
 function updateScopeControls(){
   if(!scopesReady)return;
   scopesSeen||=apps.some(app=>groupOf(app)==='tools');
-  scopeControl.hidden=!scopesSeen;
+  if(scopeControl.hidden===scopesSeen)scopeControl.hidden=!scopesSeen;
   for(const button of scopeButtons){
-    button.disabled=manualDraft!==null;
+    const disabled=manualDraft!==null;
+    if(button.disabled!==disabled)button.disabled=disabled;
     const pressed=String(button.dataset.scope===activeScope);
     if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
   }
-  appList.setAttribute('aria-label',activeScope==='tools'?'Misc Tools一覧':'アプリ一覧');
+  const label=activeScope==='tools'?'Misc Tools一覧':'アプリ一覧';
+  if(appList.getAttribute('aria-label')!==label)appList.setAttribute('aria-label',label);
 }
 function switchScope(scope,writeURL=true){
   if(!scopesReady||!['apps','tools'].includes(scope)||scope===activeScope||manualDraft!==null)return;
@@ -450,10 +452,10 @@ function renderApps(){
   if(historyReset)historyReset.disabled=!preferences.history.size;
   for(const entry of next.values()){
     const {app,button}=entry;
-    const haystack=terms.length?(entry.searchText??=normalizeSearch(app.title+' '+app.url)):'';
+    const haystack=terms.length&&inScope(app)?(entry.searchText??=normalizeSearch(app.title+' '+app.url)):'';
     const favorite=preferences.favorites.has(app.id);
     button.toggleAttribute('data-favorite',favorite);
-    const editable=manualDraft!==null&&validPreferenceId(app.id),chosen=editable&&manualSelectedId===app.id;
+    const editable=manualDraft!==null&&inScope(app)&&validPreferenceId(app.id),chosen=editable&&manualSelectedId===app.id;
     button.toggleAttribute('data-move-selected',chosen);
     if(editable){button.removeAttribute('aria-haspopup');if(button.getAttribute('aria-pressed')!==String(chosen))button.setAttribute('aria-pressed',String(chosen));}
     else{if(button.getAttribute('aria-haspopup')!=='dialog')button.setAttribute('aria-haspopup','dialog');button.removeAttribute('aria-pressed');}

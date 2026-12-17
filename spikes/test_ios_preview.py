@@ -258,7 +258,15 @@ def verify_tool_scope(browser, engine):
         expect(tools).to_have_attribute('aria-pressed','true')
         expect(visible).to_have_count(2)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        print('PASS: '+engine+' Misc Tools scope, old index removal, direct launch/return, independent filters/order, deep link and favorite')
+        # Cached pre-tab catalog retains the same leaf tools if fetching fails.
+        page.unroute('**/catalog.json')
+        page.route('**/catalog.json',lambda route:route.abort())
+        page.reload()
+        expect(tools).to_have_attribute('aria-pressed','true')
+        expect(visible).to_have_count(2)
+        expect(page.locator('#catalog-status')).to_contain_text('保持済み一覧')
+        expect(page.locator('[data-app-id="repo:1495018740:main"]')).to_have_count(0)
+        print('PASS: '+engine+' Misc Tools scope, old index removal, direct launch/return, independent filters/order, deep link, favorite and cached catalog')
     finally:
         ctx.close()
 
