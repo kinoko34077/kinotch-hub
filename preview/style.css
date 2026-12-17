@@ -8,6 +8,10 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 button,a,input,select{font:inherit}button{cursor:pointer}main{padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));max-width:780px;margin:auto}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 4px 24px}
 h1{font-size:1.3rem;letter-spacing:-.055em;margin:0;font-weight:760}.dot{color:var(--hub-accent)}
+#launcher-scopes{display:flex;gap:4px;padding:4px;margin:0 0 14px;border:1px solid var(--hub-border);border-radius:14px;background:var(--hub-control-soft)}
+#launcher-scopes button{flex:1;min-width:0;min-height:42px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--hub-muted);font-weight:650}
+#launcher-scopes button[aria-pressed=true]{background:var(--hub-control);border-color:var(--hub-border);color:var(--hub-text)}
+#launcher-scopes button:disabled{opacity:.65;cursor:default}
 #app-search{display:flex;gap:8px;margin:0 0 20px}
 #app-query,#search-clear{min-height:44px;border:1px solid var(--hub-border);border-radius:12px;background:var(--hub-control-soft);color:inherit;padding:8px 12px}
 #app-query{flex:1;min-width:0;font-size:1rem}

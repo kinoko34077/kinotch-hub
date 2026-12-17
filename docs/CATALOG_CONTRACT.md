@@ -63,3 +63,5 @@ R0でsandboxed iframeを採用。管理下Pagesの同一originは保存連続性
 R0方式選択・R1契約は受入済み。独立site等の一般化は未実装の予約範囲であり、現行収録範囲とは区別する。R6では実機試験、R7では公開前後の実URL検証と初回/新規公開承認を別々に扱う。既存公開先への通常更新はdevflow #760の承認範囲で行う。
 
 #77 説明カードは既存admit済みApplicationのdescription/category/canonicalUrl/iconUrlと参照先RepositoryのfullNameを利用する。説明は明示的な公開head/manifestまたは公開資料に基づく安定IDの用途要約から生成し、欠損は明示する。repo生description非投影、schema v1・収集/起動資格・通信境界不変。
+
+#87 Misc Toolsのルート索引は既存kind `documentation` として公開記録を保持し、起動可能な個別ツールと区別する。個別ツールの既存ID/URL/アイコンは維持。タブの所属は安定repo IDから導出する表示責務のみで、schema・公開収集・URL検証・起動権限を変更しない。
