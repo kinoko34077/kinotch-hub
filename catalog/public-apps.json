@@ -179,5 +179,21 @@
     "target": "pages",
     "path": "smc/",
     "icon": "smc-icon.svg"
+  },
+  {
+    "repositoryId": "1495018740",
+    "key": "main",
+    "title": "Misc Tools",
+    "kind": "application",
+    "target": "pages",
+    "path": ""
+  },
+  {
+    "repositoryId": "1495018740",
+    "key": "morse-lab",
+    "title": "Morse Lab",
+    "kind": "application",
+    "target": "pages",
+    "path": "morse-lab/"
   }
 ]
